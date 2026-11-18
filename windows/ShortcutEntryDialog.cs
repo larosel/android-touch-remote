@@ -328,7 +328,7 @@ internal sealed class ShortcutEntryDialog : Form
 			text = "이 포인트를 한 번 터치합니다: " + new Binding(default(Hotkey), b).PositionLabel;
 			break;
 		case 0:
-			text = "갤럭시에 좌표를 저장했던 이전 탭입니다. 이제 PC에서 동작과 좌표를 지정하세요.";
+			text = "안드로이드 기기에 좌표를 저장했던 이전 탭입니다. 이제 PC에서 동작과 좌표를 지정하세요.";
 			break;
 		default:
 			text = "이 동작에는 별도의 좌표를 지정하지 않습니다.";

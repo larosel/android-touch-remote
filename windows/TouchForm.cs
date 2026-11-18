@@ -46,7 +46,7 @@ internal sealed class TouchForm : Form
 	private sealed class PhoneApprovalException : InvalidOperationException
 	{
 		public PhoneApprovalException()
-			: base("페어링을 확인했습니다. 갤럭시 앱에서 이 PC를 선택하고 수신 시작을 누른 뒤, Windows에서 연결을 다시 누르세요.")
+			: base("페어링을 확인했습니다. 안드로이드 앱에서 이 PC를 선택하고 수신 시작을 누른 뒤, Windows에서 연결을 다시 누르세요.")
 		{
 		}
 	}
@@ -121,13 +121,13 @@ internal sealed class TouchForm : Form
 	{
 		AutoSize = true,
 		Dock = DockStyle.Top,
-		Text = "갤럭시 앱에서 PC 페어링 또는 수신을 시작한 뒤 검색하세요."
+		Text = "안드로이드 앱에서 PC 페어링 또는 수신을 시작한 뒤 검색하세요."
 	};
 
 	private readonly Label pairHint = new Label
 	{
 		AutoSize = true,
-		Text = "갤럭시 선택 후 연결을 누르면 Windows가 페어링을 확인합니다."
+		Text = "기기를 선택한 후 ‘연결’을 누르면 Windows가 페어링 상태를 확인합니다."
 	};
 
 	private readonly Label adapterHeading = new Label
@@ -593,7 +593,7 @@ internal sealed class TouchForm : Form
 			bool isLowEnergySupported = bluetoothAdapter.IsLowEnergySupported;
 			adapterValue.Text = text;
 			copyAdapter.Enabled = true;
-			adapterInfo.Text = (isLowEnergySupported ? "갤럭시 기기 주소가 아닙니다. 갤럭시에 표시되는 LE 주소와 다를 수 있습니다." : "기본 어댑터가 Bluetooth LE를 지원하지 않는 것으로 확인됩니다.");
+			adapterInfo.Text = (isLowEnergySupported ? "이 주소는 PC의 블루투스 어댑터 주소입니다. 안드로이드 기기에 표시되는 PC의 LE 주소와 다를 수 있습니다." : "기본 어댑터가 Bluetooth LE를 지원하지 않는 것으로 확인됩니다.");
 		}
 		catch (Exception ex) when (((ex is OperationCanceledException || ex is COMException || ex is UnauthorizedAccessException || ex is InvalidOperationException) ? 1 : 0) != 0)
 		{
@@ -949,7 +949,7 @@ internal sealed class TouchForm : Form
 		busy = true;
 		peers.Items.Clear();
 		UpdateControls();
-		ShowStatus("주변에서 갤럭시 앱을 검색 중입니다…");
+		ShowStatus("주변에서 터치 리모트 앱을 실행 중인 기기를 찾고 있습니다…");
 		try
 		{
 			ConcurrentDictionary<(ulong Address, BluetoothAddressType Type), Peer> seen = new ConcurrentDictionary<(ulong, BluetoothAddressType), Peer>();
@@ -1004,7 +1004,7 @@ internal sealed class TouchForm : Form
 			if (peers.Items.Count > 0)
 			{
 				peers.SelectedIndex = 0;
-				ShowStatus("목록의 첫 번째 갤럭시를 선택했습니다. 기기를 확인한 뒤 연결을 누르세요.");
+				ShowStatus("목록의 첫 번째 기기를 선택했습니다. 연결할 기기가 맞는지 확인한 뒤 ‘연결’을 누르세요.");
 				if (remembered != null)
 				{
 					autoCandidates = peers.Items.Cast<Peer>().ToArray();
@@ -1012,7 +1012,7 @@ internal sealed class TouchForm : Form
 			}
 			else
 			{
-				ShowStatus("검색 결과가 없습니다. 갤럭시 앱과 Bluetooth가 켜져 있는지 확인하세요.");
+				ShowStatus("검색 결과가 없습니다. 안드로이드 기기에서 블루투스를 켜고 앱의 페어링 또는 수신을 시작하세요.");
 			}
 			void OnReceived(BluetoothLEAdvertisementWatcher _, BluetoothLEAdvertisementReceivedEventArgs e)
 			{
@@ -1116,7 +1116,7 @@ internal sealed class TouchForm : Form
 		UpdateControls();
 		diagnostics.Record(DiagnosticEvent.ConnectStarted);
 		LinkAttempt attempt = new LinkAttempt();
-		ShowStatus("전에 연결한 갤럭시가 검색되었는지 확인하는 중입니다.");
+		ShowStatus("전에 연결한 기기가 검색되었는지 확인하는 중입니다.");
 		try
 		{
 			using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -1179,13 +1179,13 @@ internal sealed class TouchForm : Form
 			if (!token.IsCancellationRequested)
 			{
 				RecordAttemptFailure(DiagnosticEvent.ConnectFailed, attempt);
-				ShowStatus("전에 연결한 갤럭시를 자동 연결하지 못했습니다. 기기를 확인한 뒤 연결을 누르세요.");
+				ShowStatus("전에 연결한 기기에 자동으로 연결하지 못했습니다. 기기를 확인한 뒤 ‘연결’을 누르세요.");
 			}
 		}
 		catch (Exception error) when (!token.IsCancellationRequested)
 		{
 			RecordAttemptFailure(DiagnosticEvent.ConnectFailed, attempt, error);
-			ShowStatus("자동 연결에 실패했습니다. 갤럭시에서 수신 중인지 확인한 뒤 다시 연결하세요.");
+			ShowStatus("자동 연결에 실패했습니다. 안드로이드 앱에서 수신 중인지 확인한 뒤 다시 연결하세요.");
 		}
 		catch (OperationCanceledException) when (token.IsCancellationRequested)
 		{
@@ -1217,7 +1217,7 @@ internal sealed class TouchForm : Form
 		UpdateControls();
 		diagnostics.Record(DiagnosticEvent.ConnectStarted);
 		LinkAttempt attempt = new LinkAttempt();
-		ShowStatus("갤럭시에 연결하는 중입니다. 처음이면 두 화면의 페어링 알림을 확인하세요.");
+		ShowStatus("선택한 기기에 연결하는 중입니다. 처음이면 두 화면의 페어링 알림을 확인하세요.");
 		try
 		{
 			string knownId = (object.Equals(selectedPeer, peer) ? selectedDeviceId : null);
@@ -1228,7 +1228,7 @@ internal sealed class TouchForm : Form
 			BluetoothLEDevice candidate = bluetoothLEDevice2;
 			if ((object)candidate == null)
 			{
-				throw new InvalidOperationException("선택한 갤럭시에 연결할 수 없습니다. 다시 검색하세요.");
+				throw new InvalidOperationException("선택한 기기에 연결할 수 없습니다. 다시 검색하세요.");
 			}
 			try
 			{
@@ -1281,7 +1281,7 @@ internal sealed class TouchForm : Form
 		catch (OperationCanceledException error)
 		{
 			RecordAttemptFailure(DiagnosticEvent.ConnectTimeout, attempt, error);
-			ShowStatus("블루투스 연결 시간이 초과됐습니다. 갤럭시 앱을 열고 다시 연결하세요.");
+			ShowStatus("블루투스 연결 시간이 초과됐습니다. 안드로이드 앱을 열고 다시 연결하세요.");
 		}
 		catch (Exception ex2)
 		{
@@ -1334,7 +1334,7 @@ internal sealed class TouchForm : Form
 					BestEffortLinkCleanup(service.Dispose);
 				}
 				CheckAuthorization(attempt.GattStatus.Value, attempt.ProtocolError, fromRead: false);
-				throw new GattUnavailableException($"터치 수신 서비스를 열 수 없습니다: {attempt.GattStatus}. 갤럭시에서 수신 중인지 확인하세요.");
+				throw new GattUnavailableException($"터치 수신 서비스를 열 수 없습니다: {attempt.GattStatus}. 안드로이드 앱에서 수신 중인지 확인하세요.");
 			}
 			pendingService = services.Services[0];
 			metadata.ThrowIfCancellationRequested();
@@ -1346,12 +1346,12 @@ internal sealed class TouchForm : Form
 			{
 				attempt.ProtocolError = ReadOptionalProtocol(() => chars.ProtocolError);
 				CheckAuthorization(attempt.GattStatus.Value, attempt.ProtocolError, fromRead: false);
-				throw new GattUnavailableException("갤럭시의 인증용 블루투스 특성을 찾지 못했습니다. 갤럭시 앱 0.4 이상과 수신 상태를 확인하세요.");
+				throw new GattUnavailableException("기기의 인증용 블루투스 특성을 찾지 못했습니다. 안드로이드 앱 버전이 0.4 이상인지, 수신이 켜져 있는지 확인하세요.");
 			}
 			GattCharacteristic target = chars.Characteristics[0];
 			if ((target.CharacteristicProperties & (GattCharacteristicProperties.Read | GattCharacteristicProperties.Write)) != (GattCharacteristicProperties.Read | GattCharacteristicProperties.Write))
 			{
-				throw new GattUnavailableException("갤럭시 앱과 Windows 앱의 프로토콜이 일치하지 않습니다.");
+				throw new GattUnavailableException("안드로이드 앱과 Windows 앱의 프로토콜이 일치하지 않습니다.");
 			}
 			metadata.ThrowIfCancellationRequested();
 			metadataDeadline.CancelAfter(-1);
@@ -1366,7 +1366,7 @@ internal sealed class TouchForm : Form
 			bool flag;
 			if (attempt.GattStatus != GattCommunicationStatus.Success || gattReadResult.Value == null || gattReadResult.Value.Length != 16)
 			{
-				message = $"갤럭시가 인증 확인에 응답하지 않았습니다: {attempt.GattStatus}.";
+				message = $"기기가 인증 확인에 응답하지 않았습니다: {attempt.GattStatus}.";
 				GattCommunicationStatus? gattStatus = attempt.GattStatus;
 				if (gattStatus.HasValue)
 				{
@@ -1532,7 +1532,7 @@ internal sealed class TouchForm : Form
 		}
 		if (flag)
 		{
-			throw new PairingRequiredException("인증된 블루투스 접근이 거절됐습니다. 갤럭시에서 이 PC를 신뢰한 뒤 수신 중인지 확인하세요. 이전 버전의 페어링은 양쪽에서 삭제 후 다시 페어링해야 할 수 있습니다.");
+			throw new PairingRequiredException("인증된 블루투스 접근이 거절됐습니다. 안드로이드 앱에서 이 PC를 신뢰한 뒤 수신 중인지 확인하세요. 이전 버전의 페어링은 양쪽에서 삭제 후 다시 페어링해야 할 수 있습니다.");
 		}
 	}
 
@@ -1667,7 +1667,7 @@ internal sealed class TouchForm : Form
 			CheckAuthorization(attempt.GattStatus.Value, attempt.ProtocolError, fromRead: true);
 			if (gattReadResult.Status != GattCommunicationStatus.Success || gattReadResult.Value == null || gattReadResult.Value.Length != 16)
 			{
-				throw new InvalidOperationException($"갤럭시가 연결 확인에 응답하지 않았습니다: {gattReadResult.Status}.");
+				throw new InvalidOperationException($"기기가 연결 확인에 응답하지 않았습니다: {gattReadResult.Status}.");
 			}
 			if (entry.IsExpired(Environment.TickCount64))
 			{
@@ -1704,8 +1704,8 @@ internal sealed class TouchForm : Form
 			CheckAuthorization(attempt.GattStatus.Value, attempt.ProtocolError, fromRead: false);
 			string text = ((gattWriteResult.Status == GattCommunicationStatus.Success) ? $"[{binding.Shortcut.Label}  {binding.ActionLabel}] 제스쳐 요청을 받았습니다." : (attempt.ProtocolError switch
 			{
-				129 => "갤럭시가 앞선 입력을 처리 중입니다. 이번 입력은 실행되지 않았습니다. 연결은 유지됩니다.",
-				128 => "갤럭시가 제스처를 적용하지 못했습니다. 잠금 상태와 화면 크기·회전, 지정 좌표를 확인하세요. 연결은 유지됩니다.",
+				129 => "기기가 앞선 입력을 처리 중입니다. 이번 입력은 실행되지 않았습니다. 연결은 유지됩니다.",
+				128 => "기기가 제스처를 적용하지 못했습니다. 잠금 상태와 화면 크기·회전, 지정 좌표를 확인하세요. 연결은 유지됩니다.",
 				_ => $"제스처 요청을 적용하지 못했습니다: {gattWriteResult.Status}. 자동 재전송하지 않습니다.",
 			}));
 			string text2 = text;
@@ -1878,12 +1878,12 @@ internal sealed class TouchForm : Form
 		if (!sessionCanRecover || selectedDeviceId == null)
 		{
 			Disconnect();
-			ShowStatus("갤럭시 연결이 끊겼습니다. 다시 검색하고 연결하세요.");
+			ShowStatus("기기와의 연결이 끊겼습니다. 다시 검색하고 연결하세요.");
 			return;
 		}
 		CloseLink(keepHotkeys: true);
 		tray.Text = $"{AppInfo.Name} (단축키 입력 대기)";
-		ShowStatus("연결이 끊겼습니다. 단축키를 누르면 같은 갤럭시에 다시 연결합니다.");
+		ShowStatus("연결이 끊겼습니다. 단축키를 누르면 같은 기기에 다시 연결합니다.");
 		UpdateControls();
 		if (reconnect)
 		{
@@ -1911,7 +1911,7 @@ internal sealed class TouchForm : Form
 			token.ThrowIfCancellationRequested();
 			if (stopped.Task.IsCompletedSuccessfully && stopped.Task.Result != BluetoothError.Success)
 			{
-				throw new InvalidOperationException($"갤럭시 재검색 실패: {stopped.Task.Result}.");
+				throw new InvalidOperationException($"기기 재검색 실패: {stopped.Task.Result}.");
 			}
 			Peer last = selectedPeer;
 			lock (gate)
@@ -2016,14 +2016,14 @@ internal sealed class TouchForm : Form
 	{
 		if (candidate is null)
 		{
-			throw new IOException("전에 인증한 갤럭시를 다시 열 수 없습니다.");
+			throw new IOException("전에 인증한 기기를 다시 열 수 없습니다.");
 		}
 		try
 		{
 			token.ThrowIfCancellationRequested();
 			if (!string.Equals(candidate.DeviceId, expectedId, StringComparison.Ordinal))
 			{
-				throw new IOException("전에 인증한 갤럭시와 장치 ID가 일치하지 않습니다.");
+				throw new IOException("선택한 기기의 ID가 전에 인증한 기기의 ID와 일치하지 않습니다.");
 			}
 			attempt.Enter(DiagnosticPhase.Pairing);
 			DeviceInformationPairing pairing = candidate.DeviceInformation.Pairing;
@@ -2091,18 +2091,18 @@ internal sealed class TouchForm : Form
 		}
 
 		token.ThrowIfCancellationRequested();
-		ShowStatus("전에 인증한 갤럭시를 주변에서 다시 검색하는 중입니다.");
+		ShowStatus("전에 인증한 기기를 주변에서 다시 검색하는 중입니다.");
 		attempt.CacheLane = null;
 		attempt.Enter(DiagnosticPhase.RecoveryScan);
 		var peers = await ScanFreshRecoveryPeersAsync(token);
 		diagnostics.RecordRecoveryScan(peers.Length);
 		if (peers.Length == 0)
 		{
-			throw new IOException("갤럭시가 새 검색 결과에 없습니다.");
+			throw new IOException("전에 인증한 기기가 새 검색 결과에 없습니다.");
 		}
 		attempt.Enter(DiagnosticPhase.Open);
 		var match = await ResolveFreshRecoveryDeviceAsync(peers, id, token)
-			?? throw new IOException("새 검색에서 전에 인증한 갤럭시를 확인할 수 없습니다.");
+			?? throw new IOException("새 검색에서 전에 인증한 기기를 확인할 수 없습니다.");
 		await AttachRecoveryPeerAsync(match.Device, id, token, attempt);
 		selectedPeer = match.FreshPeer;
 	}
@@ -2124,7 +2124,7 @@ internal sealed class TouchForm : Form
 		CancellationToken token = scope.Token;
 		diagnostics.Record(DiagnosticEvent.ReconnectStarted);
 		tray.Text = $"{AppInfo.Name} (같은 기기에 재연결 중)";
-		ShowStatus("전에 인증한 갤럭시에 다시 연결하는 중입니다.");
+		ShowStatus("전에 인증한 기기에 다시 연결하는 중입니다.");
 		UpdateControls();
 		LinkAttempt attempt = new LinkAttempt();
 		try
@@ -2159,7 +2159,7 @@ internal sealed class TouchForm : Form
 				if (!closing && !editing && connectionIntent == intent && command == null)
 				{
 					tray.Text = $"{AppInfo.Name} (단축키 입력 대기)";
-					ShowStatus("다시 연결하지 못했거나 연결이 끊겼습니다. 갤럭시를 확인한 뒤 단축키를 다시 누르세요.");
+					ShowStatus("다시 연결하지 못했거나 연결이 끊겼습니다. 기기의 수신 상태를 확인한 뒤 단축키를 다시 누르세요.");
 				}
 				UpdateControls();
 			}

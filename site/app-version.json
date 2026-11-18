@@ -1,0 +1,10 @@
+{
+  "windows": {
+    "version_code": 24,
+    "version": "0.24"
+  },
+  "android": {
+    "version_code": 24,
+    "version": "0.24"
+  }
+}
