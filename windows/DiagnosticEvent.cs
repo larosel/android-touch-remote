@@ -24,7 +24,5 @@ internal enum DiagnosticEvent
 	SessionStatusChanged,
 	CacheFallback,
 	OpenConfirmedDevice,
-	RecoveryWriteStarted,
-	RecoveryInputExpired,
 	ConfirmedDeviceFallback
 }

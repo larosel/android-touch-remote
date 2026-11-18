@@ -36,7 +36,6 @@ import org.json.JSONException;
 
 public class MainActivity extends Activity {
     private static final int BT = 8;
-    private static final String DOWNLOAD_URL = "https://galaxy-bluetooth-touch.sungwook-ji433821.chatgpt.site/GalaxyTouch.apk";
     private Spinner app;
     private TextView bleLinkStatus;
     private SharedPreferences config;
@@ -276,7 +275,8 @@ public class MainActivity extends Activity {
 
     private void openDownload() {
         try {
-            startActivity(new Intent("android.intent.action.VIEW", Uri.parse(DOWNLOAD_URL)).addCategory("android.intent.category.BROWSABLE"));
+            Uri apk = Uri.parse(UpdateInfo.GUIDE_URL + "AndroidTouchRemote.apk");
+            startActivity(new Intent(Intent.ACTION_VIEW, apk).addCategory(Intent.CATEGORY_BROWSABLE));
         } catch (ActivityNotFoundException | SecurityException e) {
             toast("다운로드 링크를 열 웹 브라우저가 없습니다.");
         }

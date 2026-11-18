@@ -51,6 +51,12 @@ internal sealed class TouchForm : Form
 		}
 	}
 
+	private sealed class LinkState
+	{
+		// A disconnect can be reported on a Bluetooth thread before its UI callback runs.
+		public volatile bool WasDisconnected;
+	}
+
 	private sealed class LinkAttempt
 	{
 		public DiagnosticPhase Stage { get; private set; }
@@ -262,7 +268,7 @@ internal sealed class TouchForm : Form
 
 	private GattCharacteristic? command;
 
-	private object? linkIdentity;
+	private LinkState? linkIdentity;
 
 	private CancellationTokenSource? connectionIntent;
 
@@ -1439,7 +1445,7 @@ internal sealed class TouchForm : Form
 			}
 			token.ThrowIfCancellationRequested();
 			attempt.Enter(DiagnosticPhase.Attach);
-			object identity = new object();
+			LinkState identity = new LinkState();
 			TypedEventHandler<BluetoothLEDevice, object> value = delegate
 			{
 				OnConnectionChanged(candidate, identity);
@@ -1469,8 +1475,29 @@ internal sealed class TouchForm : Form
 			onLinkStatusChanged = value;
 			TryObserveSession(session, identity);
 			tray.Text = $"{AppInfo.Name} (연결됨)";
-			List<string> list = RegisterAllHotkeys(bindings);
-			ShowStatus((list.Count != 0) ? ("연결됨. 등록에 실패한 단축키: " + SummarizeConflicts(list)) : ((bindings.Length == 0) ? "연결됨. 단축키 설정에서 원하는 단축키를 추가하세요." : ((!bindings.Any((Binding b) => b.IsDispatchable)) ? "연결됨. 단축키 설정에서 이전 탭의 좌표 또는 새 동작을 지정하세요." : "연결됨. 다른 앱을 사용하면서 설정한 단축키를 누르세요.")));
+			bool reconnected = shortcutRecovery != null;
+			if (reconnected)
+			{
+				// Pending WM_HOTKEY messages from the old link must keep their old IDs.
+				UnregisterAllHotkeys();
+			}
+			List<string> failures = RegisterAllHotkeys(bindings);
+			string readyMessage = reconnected
+				? "다시 연결했습니다. 동작을 실행하려면 단축키를 다시 누르세요."
+				: "연결됨. 다른 앱을 사용하면서 설정한 단축키를 누르세요.";
+			if (failures.Count != 0)
+			{
+				readyMessage = "연결됨. 등록에 실패한 단축키: " + SummarizeConflicts(failures);
+			}
+			else if (bindings.Length == 0)
+			{
+				readyMessage = "연결됨. 단축키 설정에서 원하는 단축키를 추가하세요.";
+			}
+			else if (!bindings.Any(b => b.IsDispatchable))
+			{
+				readyMessage = "연결됨. 단축키 설정에서 이전 탭의 좌표 또는 새 동작을 지정하세요.";
+			}
+			ShowStatus(readyMessage);
 		}
 		finally
 		{
@@ -1518,12 +1545,11 @@ internal sealed class TouchForm : Form
 		CancellationTokenSource cancellationTokenSource = connectionIntent;
 		if (cancellationTokenSource != null && sessionCanRecover)
 		{
-			long tickCount = Environment.TickCount64;
 			if ((object)command == null)
 			{
-				_ = RecoverOnShortcutAsync(cancellationTokenSource, new LiveGestureQueue<Binding>.Entry(binding, tickCount));
+				_ = RecoverOnShortcutAsync(cancellationTokenSource);
 			}
-			else if (!gestureQueue.Enqueue(binding, tickCount))
+			else if (!gestureQueue.Enqueue(binding, Environment.TickCount64))
 			{
 				diagnostics.Record(DiagnosticEvent.QueueFull);
 				ShowStatus("입력이 너무 빨라 새 단축키 하나를 건너뛰었습니다.");
@@ -1549,10 +1575,10 @@ internal sealed class TouchForm : Form
 		CancellationTokenSource cancellationTokenSource = connectionIntent;
 		if (cancellationTokenSource != null)
 		{
-			object obj = linkIdentity;
-			if (obj != null)
+			LinkState identity = linkIdentity;
+			if (identity != null)
 			{
-				_ = DrainGesturesAsync(gattCharacteristic, cancellationTokenSource, obj, gesturePump = CancellationTokenSource.CreateLinkedTokenSource(cancellationTokenSource.Token));
+				_ = DrainGesturesAsync(gattCharacteristic, cancellationTokenSource, identity, gesturePump = CancellationTokenSource.CreateLinkedTokenSource(cancellationTokenSource.Token));
 			}
 		}
 	}
@@ -1563,7 +1589,7 @@ internal sealed class TouchForm : Form
 		gesturePump?.Cancel();
 	}
 
-	private async Task DrainGesturesAsync(GattCharacteristic target, CancellationTokenSource intent, object identity, CancellationTokenSource scope)
+	private async Task DrainGesturesAsync(GattCharacteristic target, CancellationTokenSource intent, LinkState identity, CancellationTokenSource scope)
 	{
 		_ = 1;
 		try
@@ -1605,9 +1631,9 @@ internal sealed class TouchForm : Form
 		}
 	}
 
-	private async Task SendCommandAsync(LiveGestureQueue<Binding>.Entry entry, GattCharacteristic target, CancellationTokenSource intent, object identity, CancellationToken pumpToken, bool recoverySend = false)
+	private async Task SendCommandAsync(LiveGestureQueue<Binding>.Entry entry, GattCharacteristic target, CancellationTokenSource intent, LinkState identity, CancellationToken pumpToken)
 	{
-		if (IsGestureExpired(entry, recoverySend) || pumpToken.IsCancellationRequested)
+		if (entry.IsExpired(Environment.TickCount64) || pumpToken.IsCancellationRequested)
 		{
 			return;
 		}
@@ -1620,6 +1646,10 @@ internal sealed class TouchForm : Form
 		bool writing = false;
 		try
 		{
+			if (!CanSendOnLink(identity))
+			{
+				return;
+			}
 			GattReadResult gattReadResult = await target.ReadValueAsync(BluetoothCacheMode.Uncached).AsTask(token);
 			if (!IsCurrent(target, intent, identity) || editing || pumpToken.IsCancellationRequested)
 			{
@@ -1630,7 +1660,7 @@ internal sealed class TouchForm : Form
 			{
 				attempt.ProtocolError = ReadOptionalProtocol(() => gattReadResult.ProtocolError);
 				RecordAttemptFailure(DiagnosticEvent.ReadFailed, attempt);
-				HandleConnectionLoss(identity, recoverySend ? ((LiveGestureQueue<Binding>.Entry?)null) : new LiveGestureQueue<Binding>.Entry?(entry));
+				HandleConnectionLoss(identity, reconnect: true);
 				return;
 			}
 			attempt.ProtocolError = gattReadResult.ProtocolError;
@@ -1639,13 +1669,8 @@ internal sealed class TouchForm : Form
 			{
 				throw new InvalidOperationException($"갤럭시가 연결 확인에 응답하지 않았습니다: {gattReadResult.Status}.");
 			}
-			if (IsGestureExpired(entry, recoverySend))
+			if (entry.IsExpired(Environment.TickCount64))
 			{
-				if (recoverySend)
-				{
-					diagnostics.Record(DiagnosticEvent.RecoveryInputExpired);
-					ShowStatus("다시 연결했습니다. 첫 입력은 시간이 지나 보내지 않았습니다. 단축키를 다시 누르세요.");
-				}
 				return;
 			}
 			using DataReader reader = DataReader.FromBuffer(gattReadResult.Value);
@@ -1656,18 +1681,12 @@ internal sealed class TouchForm : Form
 			using DataWriter writer = new DataWriter();
 			writer.WriteBytes(value);
 			token.ThrowIfCancellationRequested();
-			if (recoverySend && IsGestureExpired(entry, recoverySend: true))
+			if (!CanSendOnLink(identity))
 			{
-				diagnostics.Record(DiagnosticEvent.RecoveryInputExpired);
-				ShowStatus("다시 연결했습니다. 첫 입력은 시간이 지나 보내지 않았습니다. 단축키를 다시 누르세요.");
 				return;
 			}
 			writing = true;
 			attempt.Enter(DiagnosticPhase.GestureWrite);
-			if (recoverySend)
-			{
-				diagnostics.Record(DiagnosticEvent.RecoveryWriteStarted);
-			}
 			GattWriteResult gattWriteResult = await target.WriteValueWithResultAsync(writer.DetachBuffer(), GattWriteOption.WriteWithResponse).AsTask(token);
 			if (!IsCurrent(target, intent, identity) || editing || pumpToken.IsCancellationRequested)
 			{
@@ -1722,7 +1741,7 @@ internal sealed class TouchForm : Form
 			if (IsCurrent(target, intent, identity))
 			{
 				RecordAttemptFailure(writing ? DiagnosticEvent.WriteDisposed : DiagnosticEvent.ReadDisposed, attempt, error2);
-				HandleConnectionLoss(identity, (!writing && !recoverySend && !editing && !pumpToken.IsCancellationRequested) ? new LiveGestureQueue<Binding>.Entry?(entry) : ((LiveGestureQueue<Binding>.Entry?)null));
+				HandleConnectionLoss(identity, reconnect: !writing && !editing && !pumpToken.IsCancellationRequested);
 			}
 		}
 		catch (Exception ex2)
@@ -1744,7 +1763,7 @@ internal sealed class TouchForm : Form
 		return false;
 	}
 
-	private bool IsCurrent(GattCharacteristic target, CancellationTokenSource intent, object identity)
+	private bool IsCurrent(GattCharacteristic target, CancellationTokenSource intent, LinkState identity)
 	{
 		if (!closing && identity == linkIdentity && (object)target == command)
 		{
@@ -1753,8 +1772,21 @@ internal sealed class TouchForm : Form
 		return false;
 	}
 
-	private void OnConnectionChanged(BluetoothLEDevice sender, object identity)
+	private void OnConnectionChanged(BluetoothLEDevice sender, LinkState identity)
 	{
+		BluetoothConnectionStatus connectionStatus;
+		try
+		{
+			connectionStatus = sender.ConnectionStatus;
+		}
+		catch (Exception error) when (IsClosedLinkError(error))
+		{
+			connectionStatus = BluetoothConnectionStatus.Disconnected;
+		}
+		if (connectionStatus == BluetoothConnectionStatus.Disconnected)
+		{
+			identity.WasDisconnected = true;
+		}
 		try
 		{
 			BeginInvoke(delegate
@@ -1763,16 +1795,8 @@ internal sealed class TouchForm : Form
 				{
 					return;
 				}
-				try
-				{
-					BluetoothConnectionStatus connectionStatus = sender.ConnectionStatus;
-					diagnostics.RecordConnectionStatus(connectionStatus);
-					if (connectionStatus == BluetoothConnectionStatus.Disconnected)
-					{
-						HandleConnectionLoss(identity);
-					}
-				}
-				catch (Exception error) when (IsClosedLinkError(error))
+				diagnostics.RecordConnectionStatus(connectionStatus);
+				if (connectionStatus == BluetoothConnectionStatus.Disconnected)
 				{
 					HandleConnectionLoss(identity);
 				}
@@ -1783,7 +1807,7 @@ internal sealed class TouchForm : Form
 		}
 	}
 
-	private void TryObserveSession(GattSession session, object identity)
+	private void TryObserveSession(GattSession session, LinkState identity)
 	{
 		TypedEventHandler<GattSession, GattSessionStatusChangedEventArgs> value = delegate(GattSession sender, GattSessionStatusChangedEventArgs args)
 		{
@@ -1791,6 +1815,10 @@ internal sealed class TouchForm : Form
 			{
 				GattSessionStatus status = args.Status;
 				BluetoothError error = args.Error;
+				if (status == GattSessionStatus.Closed)
+				{
+					identity.WasDisconnected = true;
+				}
 				BeginInvoke(delegate
 				{
 					if (closing || identity != linkIdentity || (object)session != observedSession)
@@ -1800,6 +1828,10 @@ internal sealed class TouchForm : Form
 					try
 					{
 						diagnostics.RecordSessionStatus(status, error);
+						if (status == GattSessionStatus.Closed)
+						{
+							HandleConnectionLoss(identity);
+						}
 					}
 					catch (Exception)
 					{
@@ -1821,17 +1853,17 @@ internal sealed class TouchForm : Form
 		}
 	}
 
-	private static bool IsGestureExpired(LiveGestureQueue<Binding>.Entry entry, bool recoverySend)
+	private bool CanSendOnLink(LinkState identity)
 	{
-		long tickCount = Environment.TickCount64;
-		if (!recoverySend)
+		if (!identity.WasDisconnected && device?.ConnectionStatus == BluetoothConnectionStatus.Connected)
 		{
-			return entry.IsExpired(tickCount);
+			return true;
 		}
-		return RecoveryWindow.RemainingMilliseconds(entry.ReceivedAt, tickCount) == 0;
+		HandleConnectionLoss(identity, reconnect: true);
+		return false;
 	}
 
-	private void HandleConnectionLoss(object identity, LiveGestureQueue<Binding>.Entry? unattemptedWrite = null)
+	private void HandleConnectionLoss(LinkState identity, bool reconnect = false)
 	{
 		if (closing || identity != linkIdentity || (object)command == null)
 		{
@@ -1853,10 +1885,9 @@ internal sealed class TouchForm : Form
 		tray.Text = $"{AppInfo.Name} (단축키 입력 대기)";
 		ShowStatus("연결이 끊겼습니다. 단축키를 누르면 같은 갤럭시에 다시 연결합니다.");
 		UpdateControls();
-		if (unattemptedWrite.HasValue)
+		if (reconnect)
 		{
-			LiveGestureQueue<Binding>.Entry valueOrDefault = unattemptedWrite.GetValueOrDefault();
-			_ = RecoverOnShortcutAsync(cancellationTokenSource, valueOrDefault);
+			_ = RecoverOnShortcutAsync(cancellationTokenSource);
 		}
 	}
 
@@ -2076,14 +2107,14 @@ internal sealed class TouchForm : Form
 		selectedPeer = match.FreshPeer;
 	}
 
-	private async Task RecoverOnShortcutAsync(CancellationTokenSource intent, LiveGestureQueue<Binding>.Entry trigger)
+	private async Task RecoverOnShortcutAsync(CancellationTokenSource intent)
 	{
 		if (closing || editing || !sessionCanRecover || (object)command != null || connectionIntent != intent || shortcutRecovery != null)
 		{
 			return;
 		}
 		string id = selectedDeviceId;
-		if (id == null || !bindings.Contains(trigger.Value) || RecoveryWindow.RemainingMilliseconds(trigger.ReceivedAt, Environment.TickCount64) == 0)
+		if (id == null)
 		{
 			return;
 		}
@@ -2096,43 +2127,12 @@ internal sealed class TouchForm : Form
 		ShowStatus("전에 인증한 갤럭시에 다시 연결하는 중입니다.");
 		UpdateControls();
 		LinkAttempt attempt = new LinkAttempt();
-		object attachedIdentity = null;
 		try
 		{
 			await ReconnectToConfirmedPeerAsync(id, token, attempt);
-			attachedIdentity = linkIdentity;
-			diagnostics.Record(DiagnosticEvent.Reconnected);
-			if (closing || editing || token.IsCancellationRequested || !bindings.Contains(trigger.Value))
+			if (connectionIntent == intent && command != null)
 			{
-				return;
-			}
-			GattCharacteristic target = command;
-			if ((object)target == null || attachedIdentity == null)
-			{
-				return;
-			}
-			object identity = attachedIdentity;
-			if (!IsCurrent(target, intent, identity))
-			{
-				return;
-			}
-			int num = RecoveryWindow.RemainingMilliseconds(trigger.ReceivedAt, Environment.TickCount64);
-			if (num == 0)
-			{
-				diagnostics.Record(DiagnosticEvent.RecoveryInputExpired);
-				ShowStatus("다시 연결했습니다. 첫 입력은 시간이 지나 보내지 않았습니다. 단축키를 다시 누르세요.");
-				return;
-			}
-			using CancellationTokenSource gestureDeadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-			gestureDeadline.CancelAfter(num);
-			await SendCommandAsync(trigger, target, intent, identity, gestureDeadline.Token, recoverySend: true);
-			if (IsCurrent(target, intent, identity))
-			{
-				nextGestureAt = Environment.TickCount64 + 110;
-				if (gestureDeadline.IsCancellationRequested && !editing && !token.IsCancellationRequested)
-				{
-					ShowStatus("다시 연결했습니다. 첫 입력의 실행 여부는 확인하지 못했습니다. 자동 재전송하지 않습니다.");
-				}
+				diagnostics.Record(DiagnosticEvent.Reconnected);
 			}
 		}
 		catch (Exception ex) when (((ex is PhoneApprovalException || ex is PairingRequiredException) ? 1 : 0) != 0)
@@ -2156,17 +2156,10 @@ internal sealed class TouchForm : Form
 			if (shortcutRecovery == scope)
 			{
 				shortcutRecovery = null;
-				if (!closing && !editing && connectionIntent == intent)
+				if (!closing && !editing && connectionIntent == intent && command == null)
 				{
-					if ((object)command == null)
-					{
-						tray.Text = $"{AppInfo.Name} (단축키 입력 대기)";
-						ShowStatus("다시 연결하지 못했거나 연결이 끊겼습니다. 갤럭시를 확인한 뒤 단축키를 다시 누르세요.");
-					}
-					else if (token.IsCancellationRequested && linkIdentity == attachedIdentity)
-					{
-						ShowStatus("다시 연결했습니다. 첫 입력의 실행 여부는 확인하지 못했습니다. 자동 재전송하지 않습니다.");
-					}
+					tray.Text = $"{AppInfo.Name} (단축키 입력 대기)";
+					ShowStatus("다시 연결하지 못했거나 연결이 끊겼습니다. 갤럭시를 확인한 뒤 단축키를 다시 누르세요.");
 				}
 				UpdateControls();
 			}
