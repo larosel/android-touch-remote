@@ -1,0 +1,20 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+}
+
+def releaseInfo = new groovy.xml.XmlSlurper().parse(rootProject.file('../Release.props')).PropertyGroup
+
+android {
+    namespace 'kr.bttouch.receiver'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+
+    defaultConfig {
+        applicationId 'kr.bttouch.receiver'
+        minSdk 31
+        targetSdk 35
+        versionCode releaseInfo.ReleaseVersionCode.text().toInteger()
+        versionName releaseInfo.Version.text()
+        resValue 'string', 'app_name', releaseInfo.Product.text()
+    }
+}

@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <Product>안드로이드 터치 리모트</Product>
+    <Version>0.22</Version>
+    <ReleaseVersionCode>22</ReleaseVersionCode>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,3 @@
+<resources>
+  <string name="service_description">선택한 앱이 화면에 보이고 잠금 해제 상태인 경우에만, 연결된 PC의 인증된 명령으로 터치와 스와이프를 수행합니다. 인터넷 연결이나 화면 내용 수집은 하지 않습니다.</string>
+</resources>
