@@ -34,6 +34,7 @@ import android.view.Display;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
+import android.widget.Toast;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -47,6 +48,7 @@ public class TouchService extends AccessibilityService {
     private AdvertiseCallback advertising;
     private boolean armed;
     private Challenge challenge;
+    private Toast connectionToast;
     private int generation;
     private int height;
     private long pairingUntil;
@@ -367,6 +369,7 @@ public class TouchService extends AccessibilityService {
         }
         this.generation++;
         this.lastTrustedPeerLink = PeerLinkStatus.UNKNOWN;
+        clearConnectionToast();
         this.challenge = null;
         this.tapPending = false;
         if (this.advertising != null && this.advertiser != null) {
@@ -450,6 +453,7 @@ public class TouchService extends AccessibilityService {
                     if (!active(run) || !selected(device)) return;
                     challenge = null;
                     lastTrustedPeerLink = linkStatusFromCallback(status, newState);
+                    if (newState == BluetoothProfile.STATE_DISCONNECTED) clearConnectionToast();
                     diagnostic(newState == BluetoothProfile.STATE_CONNECTED
                             ? DiagnosticsLog.Event.PeerConnected : DiagnosticsLog.Event.PeerDisconnected);
                 });
@@ -473,7 +477,11 @@ public class TouchService extends AccessibilityService {
                     }
                     challenge = new Challenge();
                     diagnostic(DiagnosticsLog.Event.ChallengeIssued);
-                    response(device, requestId, BluetoothGatt.GATT_SUCCESS, challenge.nonce);
+                    if (response(device, requestId, BluetoothGatt.GATT_SUCCESS, challenge.nonce)
+                            && connectionToast == null) {
+                        connectionToast = Toast.makeText(TouchService.this, R.string.pc_connected, Toast.LENGTH_SHORT);
+                        connectionToast.show();
+                    }
                 });
             }
 
@@ -544,17 +552,21 @@ public class TouchService extends AccessibilityService {
         return false;
     }
 
-    public void response(BluetoothDevice bluetoothDevice, int i, int i2, byte[] bArr) {
-        if (this.server == null) {
-            return;
+    private void clearConnectionToast() {
+        if (connectionToast != null) {
+            connectionToast.cancel();
+            connectionToast = null;
         }
+    }
+
+    private boolean response(BluetoothDevice device, int requestId, int status, byte[] value) {
+        if (server == null) return false;
         try {
-            if (!this.server.sendResponse(bluetoothDevice, i, i2, 0, bArr)) {
-                diagnostic(DiagnosticsLog.Event.ResponseFailed);
-            }
-        } catch (IllegalStateException | SecurityException e) {
-            diagnostic(DiagnosticsLog.Event.ResponseFailed);
+            if (server.sendResponse(device, requestId, status, 0, value)) return true;
+        } catch (IllegalStateException | SecurityException ignored) {
         }
+        diagnostic(DiagnosticsLog.Event.ResponseFailed);
+        return false;
     }
 
     private void write(int run, BluetoothDevice device, int requestId, BluetoothGattCharacteristic characteristic,

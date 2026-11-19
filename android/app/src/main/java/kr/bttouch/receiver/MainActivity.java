@@ -1,5 +1,6 @@
 package kr.bttouch.receiver;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
@@ -36,6 +37,8 @@ import org.json.JSONException;
 
 public class MainActivity extends Activity {
     private static final int BT = 8;
+    private static final int CONNECTION_TOAST_PERMISSION = 9;
+    private static final String ASKED_FOR_CONNECTION_TOAST = "asked_for_connection_toast";
     private Spinner app;
     private TextView bleLinkStatus;
     private SharedPreferences config;
@@ -447,7 +450,18 @@ public class MainActivity extends Activity {
                 toast("제어할 앱을 선택해 주세요.");
             } else if (touchService.start(app.pkg, pc.address, pc.name)) {
                 this.config.edit().putString("app", app.pkg).putString("trusted_pc", pc.address).apply();
+                requestConnectionToastPermissionOnce();
             }
+        }
+    }
+
+    private void requestConnectionToastPermissionOnce() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                && !config.getBoolean(ASKED_FOR_CONNECTION_TOAST, false)) {
+            // Android can suppress background text toasts while app notifications are disabled.
+            config.edit().putBoolean(ASKED_FOR_CONNECTION_TOAST, true).apply();
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, CONNECTION_TOAST_PERMISSION);
         }
     }
 
