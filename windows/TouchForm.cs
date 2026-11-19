@@ -1907,7 +1907,6 @@ internal sealed class TouchForm : Form
 			watcher.Received += OnAdvertisement;
 			watcher.Stopped += OnStopped;
 			watcher.Start();
-			diagnostics.Record(DiagnosticEvent.RecoveryScanStarted);
 			await Task.WhenAny(Task.Delay(RecoveryWindow.ScanBudgetMs, token), stopped.Task);
 			token.ThrowIfCancellationRequested();
 			if (stopped.Task.IsCompletedSuccessfully && stopped.Task.Result != BluetoothError.Success)
@@ -1917,7 +1916,6 @@ internal sealed class TouchForm : Form
 			Peer last = selectedPeer;
 			lock (gate)
 			{
-				diagnostics.RecordRecoveryScan(fresh.Count);
 				return fresh.Values.OrderByDescending((Peer p) => (object)last != null && p.Address == last.Address && p.AddressType == last.AddressType).ToArray();
 			}
 		}
@@ -2072,83 +2070,41 @@ internal sealed class TouchForm : Form
 			  attempt.Stage is DiagnosticPhase.ServiceDiscovery or DiagnosticPhase.CharacteristicDiscovery));
 	}
 
-	private async Task<Peer[]> ScanDuringDirectRecoveryAsync(CancellationToken token)
-	{
-		try
-		{
-			return await ScanFreshRecoveryPeersAsync(token);
-		}
-		catch (OperationCanceledException) when (token.IsCancellationRequested)
-		{
-			return Array.Empty<Peer>();
-		}
-		catch (Exception error)
-		{
-			diagnostics.RecordFailure<GattCommunicationStatus>(
-				DiagnosticEvent.RecoveryScanFailed, DiagnosticPhase.RecoveryScan, error, null, null);
-			return Array.Empty<Peer>();
-		}
-	}
-
 	private async Task ReconnectToConfirmedPeerAsync(string id, CancellationToken token, LinkAttempt attempt)
 	{
-		Peer[] peers;
-		using (var scan = CancellationTokenSource.CreateLinkedTokenSource(token))
+		using (var direct = CancellationTokenSource.CreateLinkedTokenSource(token))
 		{
-			Task<Peer[]> scanTask = ScanDuringDirectRecoveryAsync(scan.Token);
+			direct.CancelAfter(RecoveryWindow.ConfirmedDeviceBudgetMs);
+			attempt.Enter(DiagnosticPhase.OpenConfirmedDevice);
+			diagnostics.Record(DiagnosticEvent.OpenConfirmedDevice);
 			try
 			{
-				using (var direct = CancellationTokenSource.CreateLinkedTokenSource(token))
-				{
-					direct.CancelAfter(RecoveryWindow.ConfirmedDeviceBudgetMs);
-					attempt.Enter(DiagnosticPhase.OpenConfirmedDevice);
-					diagnostics.Record(DiagnosticEvent.OpenConfirmedDevice);
-					try
-					{
-						direct.Token.ThrowIfCancellationRequested();
-						var candidate = await BluetoothLEDevice.FromIdAsync(id).AsTask(direct.Token);
-						await AttachRecoveryPeerAsync(candidate, id, direct.Token, attempt);
-						return;
-					}
-					catch (Exception error) when (!token.IsCancellationRequested && CanRetryRecoveryByScan(error, attempt))
-					{
-						RecordAttemptFailure(DiagnosticEvent.ConfirmedDeviceFallback, attempt, error);
-					}
-				}
-
-				token.ThrowIfCancellationRequested();
-				ShowStatus("검색 결과에서 전에 인증한 기기를 확인하는 중입니다.");
-				attempt.CacheLane = null;
-				attempt.Enter(DiagnosticPhase.RecoveryScan);
-				peers = await scanTask;
+				direct.Token.ThrowIfCancellationRequested();
+				var candidate = await BluetoothLEDevice.FromIdAsync(id).AsTask(direct.Token);
+				await AttachRecoveryPeerAsync(candidate, id, direct.Token, attempt);
+				return;
 			}
-			finally
+			catch (Exception error) when (!token.IsCancellationRequested && CanRetryRecoveryByScan(error, attempt))
 			{
-				scan.Cancel();
-				await scanTask;
+				RecordAttemptFailure(DiagnosticEvent.ConfirmedDeviceFallback, attempt, error);
 			}
 		}
 
 		token.ThrowIfCancellationRequested();
-		attempt.Enter(DiagnosticPhase.Open);
-		var match = await ResolveFreshRecoveryDeviceAsync(peers, id, token);
-		if (match is null)
+		ShowStatus("전에 인증한 기기를 주변에서 다시 검색하는 중입니다.");
+		attempt.CacheLane = null;
+		attempt.Enter(DiagnosticPhase.RecoveryScan);
+		var peers = await ScanFreshRecoveryPeersAsync(token);
+		diagnostics.RecordRecoveryScan(peers.Length);
+		if (peers.Length == 0)
 		{
-			// An advertisement can appear after the scan that ran during the direct attempt.
-			ShowStatus("전에 인증한 기기를 주변에서 다시 검색하는 중입니다.");
-			attempt.Enter(DiagnosticPhase.RecoveryScan);
-			peers = await ScanFreshRecoveryPeersAsync(token);
-			if (peers.Length == 0)
-			{
-				throw new IOException("전에 인증한 기기가 새 검색 결과에 없습니다.");
-			}
-			attempt.Enter(DiagnosticPhase.Open);
-			match = await ResolveFreshRecoveryDeviceAsync(peers, id, token)
-				?? throw new IOException("새 검색에서 전에 인증한 기기를 확인할 수 없습니다.");
+			throw new IOException("전에 인증한 기기가 새 검색 결과에 없습니다.");
 		}
-		var (candidateDevice, freshPeer) = match.Value;
-		await AttachRecoveryPeerAsync(candidateDevice, id, token, attempt);
-		selectedPeer = freshPeer;
+		attempt.Enter(DiagnosticPhase.Open);
+		var match = await ResolveFreshRecoveryDeviceAsync(peers, id, token)
+			?? throw new IOException("새 검색에서 전에 인증한 기기를 확인할 수 없습니다.");
+		await AttachRecoveryPeerAsync(match.Device, id, token, attempt);
+		selectedPeer = match.FreshPeer;
 	}
 
 	private async Task RecoverOnShortcutAsync(CancellationTokenSource intent)
