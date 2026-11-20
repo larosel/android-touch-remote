@@ -25,13 +25,14 @@ using Windows.Storage.Streams;
 
 namespace GalaxyTouch;
 
-internal sealed class TouchForm : Form
+internal sealed partial class TouchForm : Form
 {
-	private sealed record Peer(ulong Address, BluetoothAddressType AddressType, string Name)
+	private sealed record Peer(ulong Address, BluetoothAddressType AddressType, string Name, string? ClassicId = null)
 	{
 		public override string ToString()
 		{
-			return $"{(string.IsNullOrWhiteSpace(Name) ? "BLE 기기" : Name)} ({Address:X12})";
+			return ClassicId != null ? (string.IsNullOrWhiteSpace(Name) ? "블루투스 기기" : Name)
+				: $"{(string.IsNullOrWhiteSpace(Name) ? "BLE 기기" : Name)} ({Address:X12})";
 		}
 	}
 
@@ -172,7 +173,7 @@ internal sealed class TouchForm : Form
 	private readonly TableLayoutPanel mainContent = new TableLayoutPanel
 	{
 		ColumnCount = 2,
-		RowCount = 8,
+		RowCount = 9,
 		Dock = DockStyle.Top,
 		AutoSize = true,
 		AutoSizeMode = AutoSizeMode.GrowAndShrink,
@@ -341,10 +342,11 @@ internal sealed class TouchForm : Form
 		mainContent.Controls.Add(copyAdapter, 1, 2);
 		mainContent.Controls.Add(adapterInfo, 0, 3);
 		mainContent.SetColumnSpan(adapterInfo, 2);
-		mainContent.Controls.Add(peers, 0, 4);
-		mainContent.Controls.Add(scan, 1, 4);
-		mainContent.Controls.Add(pairHint, 0, 5);
-		mainContent.Controls.Add(connect, 1, 5);
+		InitializeTransportPicker();
+		mainContent.Controls.Add(peers, 0, 5);
+		mainContent.Controls.Add(scan, 1, 5);
+		mainContent.Controls.Add(pairHint, 0, 6);
+		mainContent.Controls.Add(connect, 1, 6);
 		FlowLayoutPanel flowLayoutPanel = new FlowLayoutPanel
 		{
 			AutoSize = true,
@@ -353,7 +355,7 @@ internal sealed class TouchForm : Form
 			WrapContents = true
 		};
 		flowLayoutPanel.Controls.AddRange(new Control[2] { disconnect, settings });
-		mainContent.Controls.Add(flowLayoutPanel, 0, 6);
+		mainContent.Controls.Add(flowLayoutPanel, 0, 7);
 		mainContent.SetColumnSpan(flowLayoutPanel, 2);
 		FlowLayoutPanel flowLayoutPanel2 = new FlowLayoutPanel
 		{
@@ -374,7 +376,7 @@ internal sealed class TouchForm : Form
 			guide,
 			copyDiagnostics
 		});
-		mainContent.Controls.Add(flowLayoutPanel2, 0, 7);
+		mainContent.Controls.Add(flowLayoutPanel2, 0, 8);
 		mainContent.SetColumnSpan(flowLayoutPanel2, 2);
 		mainScrollBody.Controls.Add(mainContent);
 		mainStatusArea.Controls.Add(status);
@@ -411,7 +413,7 @@ internal sealed class TouchForm : Form
 		};
 		disconnect.Click += delegate
 		{
-			bool flag = TrySaveRememberedPeer(null);
+			bool flag = UseRfcomm ? TrySaveSetting(RememberedClassicPeerPath, null) : TrySaveRememberedPeer(null);
 			Disconnect();
 			ShowStatus(flag ? "연결을 해제했습니다. 자동 연결을 사용하려면 다시 연결하세요." : "연결을 해제했지만 자동 연결 설정을 지우지 못했습니다.");
 		};
@@ -879,6 +881,7 @@ internal sealed class TouchForm : Form
 			bool flag = connectionIntent != null;
 			scan.Enabled = !busy && !flag;
 			peers.Enabled = !busy && !flag;
+			transportPicker.Enabled = !busy && !flag;
 			connect.Enabled = !busy && !flag && peers.SelectedItem is Peer;
 			disconnect.Enabled = flag;
 			settings.Enabled = !busy;
@@ -893,6 +896,11 @@ internal sealed class TouchForm : Form
 		}
 		bool flag = !firstSearchAttempted;
 		firstSearchAttempted = true;
+		if (UseRfcomm)
+		{
+			await ScanRfcommAsync(flag);
+			return;
+		}
 		string remembered = (flag ? ReadRememberedPeer() : null);
 		Peer[] autoCandidates = null;
 		busy = true;
@@ -1009,11 +1017,13 @@ internal sealed class TouchForm : Form
 		return names;
 	}
 
-	private static string? ReadRememberedPeer()
+	private static string? ReadRememberedPeer() => ReadStoredSetting(RememberedPeerPath);
+
+	private static string? ReadStoredSetting(string path)
 	{
 		try
 		{
-			FileInfo fileInfo = new FileInfo(RememberedPeerPath);
+			FileInfo fileInfo = new FileInfo(path);
 			bool flag = !fileInfo.Exists;
 			if (!flag)
 			{
@@ -1025,7 +1035,7 @@ internal sealed class TouchForm : Form
 			{
 				return null;
 			}
-			string text = File.ReadAllText(RememberedPeerPath);
+			string text = File.ReadAllText(path);
 			return (string.IsNullOrWhiteSpace(text) || text.Length > 1024) ? null : text;
 		}
 		catch (Exception ex) when (((ex is IOException || ex is UnauthorizedAccessException || ex is SecurityException) ? 1 : 0) != 0)
@@ -1034,18 +1044,20 @@ internal sealed class TouchForm : Form
 		}
 	}
 
-	private static bool TrySaveRememberedPeer(string? id)
+	private static bool TrySaveRememberedPeer(string? id) => TrySaveSetting(RememberedPeerPath, id);
+
+	private static bool TrySaveSetting(string path, string? id)
 	{
 		try
 		{
 			if (string.IsNullOrWhiteSpace(id) || id.Length > 1024)
 			{
-				File.Delete(RememberedPeerPath);
+				File.Delete(path);
 				return true;
 			}
 			Directory.CreateDirectory(SettingsDirectory);
-			File.WriteAllText(RememberedPeerPath + ".tmp", id);
-			File.Move(RememberedPeerPath + ".tmp", RememberedPeerPath, overwrite: true);
+			File.WriteAllText(path + ".tmp", id);
+			File.Move(path + ".tmp", path, overwrite: true);
 			return true;
 		}
 		catch (Exception ex) when (((ex is IOException || ex is UnauthorizedAccessException || ex is SecurityException) ? 1 : 0) != 0)
@@ -1159,6 +1171,11 @@ internal sealed class TouchForm : Form
 		object selectedItem = peers.SelectedItem;
 		if (!(selectedItem is Peer peer))
 		{
+			return;
+		}
+		if (UseRfcomm)
+		{
+			if (peer.ClassicId is string id) await ConnectRfcommAsync(id);
 			return;
 		}
 		CancellationTokenSource intent = (connectionIntent = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token));
@@ -1425,33 +1442,9 @@ internal sealed class TouchForm : Form
 			pendingService = null;
 			command = target;
 			linkIdentity = identity;
-			sessionCanRecover = true;
 			onLinkStatusChanged = value;
 			TryObserveSession(session, identity);
-			tray.Text = $"{AppInfo.Name} (연결됨)";
-			bool reconnected = shortcutRecovery != null;
-			if (reconnected)
-			{
-				// Pending WM_HOTKEY messages from the old link must keep their old IDs.
-				UnregisterAllHotkeys();
-			}
-			List<string> failures = RegisterAllHotkeys(bindings);
-			string readyMessage = reconnected
-				? "다시 연결했습니다. 동작을 실행하려면 단축키를 다시 누르세요."
-				: "연결됨. 다른 앱을 사용하면서 설정한 단축키를 누르세요.";
-			if (failures.Count != 0)
-			{
-				readyMessage = "연결됨. 등록에 실패한 단축키: " + SummarizeConflicts(failures);
-			}
-			else if (bindings.Length == 0)
-			{
-				readyMessage = "연결됨. 단축키 설정에서 원하는 단축키를 추가하세요.";
-			}
-			else if (!bindings.Any(b => b.IsDispatchable))
-			{
-				readyMessage = "연결됨. 단축키 설정에서 이전 탭의 좌표 또는 새 동작을 지정하세요.";
-			}
-			ShowStatus(readyMessage);
+			FinishAttachment();
 		}
 		finally
 		{
@@ -1460,6 +1453,35 @@ internal sealed class TouchForm : Form
 				BestEffortLinkCleanup(pendingService.Dispose);
 			}
 		}
+	}
+
+	private void FinishAttachment()
+	{
+		sessionCanRecover = true;
+		tray.Text = $"{AppInfo.Name} (연결됨)";
+		bool reconnected = shortcutRecovery != null;
+		if (reconnected)
+		{
+			// Pending WM_HOTKEY messages from the old link must keep their old IDs.
+			UnregisterAllHotkeys();
+		}
+		List<string> failures = RegisterAllHotkeys(bindings);
+		string readyMessage = reconnected
+			? "다시 연결했습니다. 동작을 실행하려면 단축키를 다시 누르세요."
+			: "연결됨. 다른 앱을 사용하면서 설정한 단축키를 누르세요.";
+		if (failures.Count != 0)
+		{
+			readyMessage = "연결됨. 등록에 실패한 단축키: " + SummarizeConflicts(failures);
+		}
+		else if (bindings.Length == 0)
+		{
+			readyMessage = "연결됨. 단축키 설정에서 원하는 단축키를 추가하세요.";
+		}
+		else if (!bindings.Any(b => b.IsDispatchable))
+		{
+			readyMessage = "연결됨. 단축키 설정에서 이전 탭의 좌표 또는 새 동작을 지정하세요.";
+		}
+		ShowStatus(readyMessage);
 	}
 
 	private static void CheckAuthorization(GattCommunicationStatus status, byte? protocolError, bool fromRead)
@@ -1499,7 +1521,7 @@ internal sealed class TouchForm : Form
 		CancellationTokenSource cancellationTokenSource = connectionIntent;
 		if (cancellationTokenSource != null && sessionCanRecover)
 		{
-			if ((object)command == null)
+			if (!HasCommandLink)
 			{
 				_ = RecoverOnShortcutAsync(cancellationTokenSource);
 			}
@@ -1521,8 +1543,7 @@ internal sealed class TouchForm : Form
 		{
 			return;
 		}
-		GattCharacteristic gattCharacteristic = command;
-		if ((object)gattCharacteristic == null)
+		if (!HasCommandLink)
 		{
 			return;
 		}
@@ -1532,7 +1553,7 @@ internal sealed class TouchForm : Form
 			LinkState identity = linkIdentity;
 			if (identity != null)
 			{
-				_ = DrainGesturesAsync(gattCharacteristic, cancellationTokenSource, identity, gesturePump = CancellationTokenSource.CreateLinkedTokenSource(cancellationTokenSource.Token));
+				_ = DrainGesturesAsync(cancellationTokenSource, identity, gesturePump = CancellationTokenSource.CreateLinkedTokenSource(cancellationTokenSource.Token));
 			}
 		}
 	}
@@ -1543,25 +1564,32 @@ internal sealed class TouchForm : Form
 		gesturePump?.Cancel();
 	}
 
-	private async Task DrainGesturesAsync(GattCharacteristic target, CancellationTokenSource intent, LinkState identity, CancellationTokenSource scope)
+	private async Task DrainGesturesAsync(CancellationTokenSource intent, LinkState identity, CancellationTokenSource scope)
 	{
 		_ = 1;
 		try
 		{
 			CancellationToken token = scope.Token;
-			while (!token.IsCancellationRequested && IsCurrent(target, intent, identity) && !editing && gestureQueue.Count != 0)
+			while (!token.IsCancellationRequested && IsCurrentLink(intent, identity) && !editing && gestureQueue.Count != 0)
 			{
 				long tickCount = Environment.TickCount64;
 				if (nextGestureAt > tickCount)
 				{
 					await Task.Delay(TimeSpan.FromMilliseconds(nextGestureAt - tickCount), token);
 				}
-				if (!IsCurrent(target, intent, identity) || editing || token.IsCancellationRequested || !gestureQueue.TryTake(Environment.TickCount64, out var entry))
+				if (!IsCurrentLink(intent, identity) || editing || token.IsCancellationRequested || !gestureQueue.TryTake(Environment.TickCount64, out var entry))
 				{
 					break;
 				}
-				await SendCommandAsync(entry, target, intent, identity, token);
-				if (IsCurrent(target, intent, identity))
+				if (command is { } target)
+				{
+					await SendCommandAsync(entry, target, intent, identity, token);
+				}
+				else if (rfcommLink is { } classic)
+				{
+					await SendRfcommCommandAsync(entry, classic, intent, identity, token);
+				}
+				if (IsCurrentLink(intent, identity))
 				{
 					nextGestureAt = Environment.TickCount64 + 110;
 				}
@@ -1819,7 +1847,7 @@ internal sealed class TouchForm : Form
 
 	private void HandleConnectionLoss(LinkState identity, bool reconnect = false)
 	{
-		if (closing || identity != linkIdentity || (object)command == null)
+		if (closing || identity != linkIdentity || !HasCommandLink)
 		{
 			return;
 		}
@@ -2031,6 +2059,12 @@ internal sealed class TouchForm : Form
 		deadline.CancelAfter(RecoveryWindow.ConnectionBudgetMs);
 		CancellationToken token = deadline.Token;
 
+		if (UseRfcomm)
+		{
+			await AttachRfcommAsync(id, token, attempt);
+			return;
+		}
+
 		using (var direct = CancellationTokenSource.CreateLinkedTokenSource(token))
 		{
 			direct.CancelAfter(RecoveryWindow.ConfirmedDeviceBudgetMs);
@@ -2068,7 +2102,7 @@ internal sealed class TouchForm : Form
 
 	private async Task RecoverOnShortcutAsync(CancellationTokenSource intent)
 	{
-		if (closing || editing || !sessionCanRecover || (object)command != null || connectionIntent != intent || shortcutRecovery != null)
+		if (closing || editing || !sessionCanRecover || HasCommandLink || connectionIntent != intent || shortcutRecovery != null)
 		{
 			return;
 		}
@@ -2104,7 +2138,7 @@ internal sealed class TouchForm : Form
 				ShowStatus("전에 인증한 기기에 한 번 더 연결하는 중입니다.");
 				await ReconnectToConfirmedPeerAsync(id, token, attempt);
 			}
-			if (connectionIntent == intent && command != null)
+			if (connectionIntent == intent && HasCommandLink)
 			{
 				diagnostics.Record(DiagnosticEvent.Reconnected);
 			}
@@ -2133,7 +2167,7 @@ internal sealed class TouchForm : Form
 			if (shortcutRecovery == scope)
 			{
 				shortcutRecovery = null;
-				if (!closing && !editing && connectionIntent == intent && command == null)
+				if (!closing && !editing && connectionIntent == intent && !HasCommandLink)
 				{
 					tray.Text = $"{AppInfo.Name} (단축키 입력 대기)";
 					ShowStatus("다시 연결하지 못했거나 연결이 끊겼습니다. 기기의 수신 상태를 확인한 뒤 단축키를 다시 누르세요.");
@@ -2180,6 +2214,9 @@ internal sealed class TouchForm : Form
 	{
 		linkIdentity = null;
 		command = null;
+		rfcommMonitor.Stop();
+		var previousRfcomm = rfcommLink;
+		rfcommLink = null;
 		BluetoothLEDevice oldDevice = device;
 		GattDeviceService oldService = service;
 		TypedEventHandler<BluetoothLEDevice, object> handler = onLinkStatusChanged;
@@ -2191,6 +2228,7 @@ internal sealed class TouchForm : Form
 		service = null;
 		onLinkStatusChanged = null;
 		InvalidateGestures();
+		if (previousRfcomm != null) BestEffortLinkCleanup(previousRfcomm.Dispose);
 		if (!keepHotkeys)
 		{
 			UnregisterAllHotkeys();
@@ -2271,6 +2309,7 @@ internal sealed class TouchForm : Form
 		base.Dispose(disposing);
 		if (disposing)
 		{
+			rfcommMonitor.Dispose();
 			brandedIcon?.Dispose();
 		}
 	}

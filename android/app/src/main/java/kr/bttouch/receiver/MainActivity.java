@@ -40,7 +40,8 @@ public class MainActivity extends Activity {
     private static final int CONNECTION_TOAST_PERMISSION = 9;
     private static final String ASKED_FOR_CONNECTION_TOAST = "asked_for_connection_toast";
     private Spinner app;
-    private TextView bleLinkStatus;
+    private Spinner receiveMode;
+    private TextView linkStatus;
     private SharedPreferences config;
     private TextView pairingStatus;
     private Spinner pc;
@@ -122,8 +123,14 @@ public class MainActivity extends Activity {
         linearLayout.addView(linearLayout2, -1, -2);
         label(linearLayout, "선택한 앱이 전면에 있고 잠금이 풀렸을 때만, 신뢰한 PC 한 대에서 제어할 수 있습니다.");
         button(linearLayout, "접근성 설정 열기", () -> startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        label(linearLayout, "수신 방식 (수신 시작을 누르면 적용)");
+        receiveMode = new Spinner(this);
+        receiveMode.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,
+                new String[]{"BLE", "Bluetooth Classic (RFCOMM)"}));
+        receiveMode.setSelection(config.getBoolean("rfcomm", false) ? 1 : 0);
+        linearLayout.addView(receiveMode, -1, -2);
         button(linearLayout, "블루투스 권한 확인", this::requestBluetoothIfNeeded);
-        button(linearLayout, "새 PC 페어링 대기 (2분)", this::startPairing);
+        button(linearLayout, "새 PC 페어링", this::startPairing);
         label(linearLayout, "신뢰할 페어링된 PC");
         this.pc = new Spinner(this);
         linearLayout.addView(this.pc, -1, -2);
@@ -136,7 +143,7 @@ public class MainActivity extends Activity {
         button(linearLayout, "수신 시작 (PC 지정 터치 허용)", this::start);
         button(linearLayout, "수신 중지", MainActivity::stopReceiver);
         this.pairingStatus = label(linearLayout, "PC 페어링: 확인 중");
-        this.bleLinkStatus = label(linearLayout, "BLE 연결: 확인 중");
+        this.linkStatus = label(linearLayout, "블루투스 연결: 확인 중");
         this.status = label(linearLayout, "수신 상태: 확인 중");
         this.status.setAccessibilityLiveRegion(0);
         button(linearLayout, "진단 로그 복사", this::copyDiagnostics);
@@ -181,7 +188,7 @@ public class MainActivity extends Activity {
             pairing = link = "확인 불가";
         }
         pairingStatus.setText("PC 페어링: " + pairing);
-        bleLinkStatus.setText("BLE 연결: " + link);
+        linkStatus.setText("블루투스 연결: " + link);
     }
 
     private void copyDiagnostics() {
@@ -405,6 +412,10 @@ public class MainActivity extends Activity {
     }
 
     public void startPairing() {
+        if (receiveMode.getSelectedItemPosition() == 1) {
+            startActivity(new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS));
+            return;
+        }
         TouchService touchService = TouchService.instance;
         if (touchService == null) {
             toast("먼저 접근성 설정에서 이 서비스를 켜 주세요.");
@@ -426,10 +437,12 @@ public class MainActivity extends Activity {
     }
 
     public boolean requestBluetoothIfNeeded() {
-        if (checkSelfPermission("android.permission.BLUETOOTH_CONNECT") == 0 && checkSelfPermission("android.permission.BLUETOOTH_ADVERTISE") == 0) {
-            return true;
-        }
-        requestPermissions(new String[]{"android.permission.BLUETOOTH_CONNECT", "android.permission.BLUETOOTH_ADVERTISE"}, BT);
+        boolean classic = receiveMode.getSelectedItemPosition() == 1;
+        boolean canConnect = checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED;
+        boolean canAdvertise = checkSelfPermission(Manifest.permission.BLUETOOTH_ADVERTISE) == PackageManager.PERMISSION_GRANTED;
+        if (canConnect && (classic || canAdvertise)) return true;
+        requestPermissions(classic ? new String[]{Manifest.permission.BLUETOOTH_CONNECT}
+                : new String[]{Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE}, BT);
         return false;
     }
 
@@ -448,8 +461,11 @@ public class MainActivity extends Activity {
             App app = (App) this.app.getSelectedItem();
             if (app == null || app.pkg.isEmpty()) {
                 toast("제어할 앱을 선택해 주세요.");
-            } else if (touchService.start(app.pkg, pc.address, pc.name)) {
-                this.config.edit().putString("app", app.pkg).putString("trusted_pc", pc.address).apply();
+            } else {
+                boolean rfcomm = receiveMode.getSelectedItemPosition() == 1;
+                if (!touchService.start(app.pkg, pc.address, pc.name, rfcomm)) return;
+                this.config.edit().putString("app", app.pkg).putString("trusted_pc", pc.address)
+                        .putBoolean("rfcomm", rfcomm).apply();
                 requestConnectionToastPermissionOnce();
             }
         }

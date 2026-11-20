@@ -7,6 +7,7 @@ import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothGatt;
 import android.bluetooth.BluetoothProfile;
+import android.bluetooth.BluetoothSocket;
 import android.bluetooth.BluetoothGattCharacteristic;
 import android.bluetooth.BluetoothGattServer;
 import android.bluetooth.BluetoothGattServerCallback;
@@ -35,8 +36,11 @@ import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 import android.widget.Toast;
+import java.io.IOException;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.IntConsumer;
 
 public class TouchService extends AccessibilityService {
     private static final int APP_BUSY = 129;
@@ -55,6 +59,8 @@ public class TouchService extends AccessibilityService {
     private boolean receiverRegistered;
     private int rotation;
     private BluetoothGattServer server;
+    private RfcommReceiver rfcommReceiver;
+    private boolean rfcommMode;
     private boolean tapPending;
     private String target;
     private String trustedAddress;
@@ -76,7 +82,7 @@ public class TouchService extends AccessibilityService {
                         return;
                     }
                     if (TouchService.this.radioEnabled()) {
-                        if (TouchService.this.server == null) {
+                        if (TouchService.this.server == null && TouchService.this.rfcommReceiver == null) {
                             if (!TouchService.this.armed || TouchService.this.adapterBonded(TouchService.this.trustedAddress)) {
                                 TouchService.this.openTransport();
                                 return;
@@ -231,7 +237,7 @@ public class TouchService extends AccessibilityService {
         return displayManager.getDisplay(0);
     }
 
-    boolean start(String str, String str2, String str3) {
+    boolean start(String str, String str2, String str3, boolean rfcomm) {
         diagnostic(listeningRequested() ? DiagnosticsLog.Event.ManualRestartRequested : DiagnosticsLog.Event.ManualStartRequested);
         stop("다시 연결하는 중입니다.");
         if (deniedPackage(str) || getPackageName().equals(str) || !adapterBonded(str2)) {
@@ -256,6 +262,7 @@ public class TouchService extends AccessibilityService {
         this.trustedAddress = str2;
         this.trustedLabel = str3;
         this.armed = true;
+        this.rfcommMode = rfcomm;
         return openTransport();
     }
 
@@ -277,6 +284,7 @@ public class TouchService extends AccessibilityService {
         BluetoothManager bluetoothManager = (BluetoothManager) getSystemService(BluetoothManager.class);
         BluetoothLeAdvertiser bluetoothLeAdvertiser = null;
         BluetoothAdapter adapter = bluetoothManager == null ? null : bluetoothManager.getAdapter();
+        if (rfcommMode) return openRfcomm(adapter);
         if (adapter != null) {
             try {
                 bluetoothLeAdvertiser = adapter.getBluetoothLeAdvertiser();
@@ -323,7 +331,7 @@ public class TouchService extends AccessibilityService {
     }
 
     PeerLinkStatus linkStatusForSelectedPeer(String str) {
-        if (this.server == null) {
+        if (this.server == null && rfcommReceiver == null) {
             return PeerLinkStatus.DISCONNECTED;
         }
         if (!this.armed || this.trustedAddress == null || !this.trustedAddress.equals(str)) {
@@ -355,6 +363,7 @@ public class TouchService extends AccessibilityService {
         this.main.removeCallbacks(this.pairingTimeout);
         this.pairingUntil = 0L;
         this.armed = false;
+        this.rfcommMode = false;
         this.trustedLabel = null;
         this.trustedAddress = null;
         this.target = null;
@@ -364,7 +373,7 @@ public class TouchService extends AccessibilityService {
     }
 
     public void closeTransport() {
-        if (this.server != null) {
+        if (this.server != null || rfcommReceiver != null) {
             diagnostic(DiagnosticsLog.Event.ReceiverStopped);
         }
         this.generation++;
@@ -372,6 +381,10 @@ public class TouchService extends AccessibilityService {
         clearConnectionToast();
         this.challenge = null;
         this.tapPending = false;
+        if (rfcommReceiver != null) {
+            rfcommReceiver.close();
+            rfcommReceiver = null;
+        }
         if (this.advertising != null && this.advertiser != null) {
             try {
                 this.advertiser.stopAdvertising(this.advertising);
@@ -394,7 +407,65 @@ public class TouchService extends AccessibilityService {
     }
 
     public boolean active(int i) {
-        return i == this.generation && this.server != null && listeningRequested();
+        return i == this.generation && (this.server != null || rfcommReceiver != null) && listeningRequested();
+    }
+
+    private boolean openRfcomm(BluetoothAdapter adapter) {
+        int run = generation;
+        try {
+            if (adapter == null || !adapter.isEnabled()) throw new IOException("Bluetooth is disabled");
+            rfcommReceiver = new RfcommReceiver(adapter, getString(R.string.app_name), trustedAddress,
+                    new RfcommReceiver.Listener() {
+                        @Override
+                        public void authenticated(BluetoothSocket peer) {
+                            main.post(() -> {
+                                if (!active(run) || !rfcommReceiver.isCurrent(peer)) return;
+                                lastTrustedPeerLink = PeerLinkStatus.CONNECTED;
+                                diagnostic(DiagnosticsLog.Event.PeerConnected);
+                                showConnectionToast();
+                            });
+                        }
+
+                        @Override
+                        public void disconnected() {
+                            main.post(() -> {
+                                if (!active(run)) return;
+                                lastTrustedPeerLink = PeerLinkStatus.DISCONNECTED;
+                                diagnostic(DiagnosticsLog.Event.PeerDisconnected);
+                                clearConnectionToast();
+                            });
+                        }
+
+                        @Override
+                        public void gesture(BluetoothSocket peer, byte[] frame, CompletableFuture<Integer> result) {
+                            main.post(() -> {
+                                if (result.isDone()) return;
+                                if (!active(run) || !rfcommReceiver.isCurrent(peer)
+                                        || !selected(peer.getRemoteDevice())) {
+                                    result.complete(APP_REJECTED);
+                                    return;
+                                }
+                                diagnostic(DiagnosticsLog.Event.RequestReceived);
+                                dispatchVerifiedGesture(run, frame, result::complete);
+                            });
+                        }
+
+                        @Override
+                        public void failed() {
+                            main.post(() -> {
+                                if (active(run)) stop("RFCOMM 수신이 중단됐습니다. 수신 시작을 다시 누르세요.");
+                            });
+                        }
+                    });
+            lastTrustedPeerLink = PeerLinkStatus.DISCONNECTED;
+            rfcommReceiver.start();
+            state = "RFCOMM 수신 중입니다. 선택한 앱을 여세요.";
+            diagnostic(DiagnosticsLog.Event.ReceiverStarted);
+            return true;
+        } catch (IOException | IllegalStateException | SecurityException error) {
+            stop("RFCOMM 수신을 시작할 수 없습니다. 블루투스 상태와 권한을 확인하세요.");
+            return false;
+        }
     }
 
     public void advertise(final int i) {
@@ -477,11 +548,7 @@ public class TouchService extends AccessibilityService {
                     }
                     challenge = new Challenge();
                     diagnostic(DiagnosticsLog.Event.ChallengeIssued);
-                    if (response(device, requestId, BluetoothGatt.GATT_SUCCESS, challenge.nonce)
-                            && connectionToast == null) {
-                        connectionToast = Toast.makeText(TouchService.this, R.string.pc_connected, Toast.LENGTH_SHORT);
-                        connectionToast.show();
-                    }
+                    if (response(device, requestId, BluetoothGatt.GATT_SUCCESS, challenge.nonce)) showConnectionToast();
                 });
             }
 
@@ -552,6 +619,13 @@ public class TouchService extends AccessibilityService {
         return false;
     }
 
+    private void showConnectionToast() {
+        if (connectionToast == null) {
+            connectionToast = Toast.makeText(this, R.string.pc_connected, Toast.LENGTH_SHORT);
+            connectionToast.show();
+        }
+    }
+
     private void clearConnectionToast() {
         if (connectionToast != null) {
             connectionToast.cancel();
@@ -589,6 +663,10 @@ public class TouchService extends AccessibilityService {
             return;
         }
 
+        dispatchVerifiedGesture(run, frame, status -> response(device, requestId, status, null));
+    }
+
+    private void dispatchVerifiedGesture(int run, byte[] frame, IntConsumer reply) {
         int command = frame[0] & 0xff;
         boolean tap = command == Protocol.COORDINATE_TAP;
         int startX, startY, endX, endY;
@@ -607,13 +685,13 @@ public class TouchService extends AccessibilityService {
         if (!gestureAllowed(startX, startY, endX, endY)) {
             diagnostic(DiagnosticsLog.Event.RejectedTarget);
             lastRejection = "현재 선택한 앱의 화면, 방향, 좌표를 확인해 주세요.";
-            response(device, requestId, APP_REJECTED, null);
+            reply.accept(APP_REJECTED);
             return;
         }
         long dispatchTime = SystemClock.elapsedRealtime();
         if (Protocol.gestureBusy(tapPending, dispatchTime - lastTap)) {
             diagnostic(DiagnosticsLog.Event.RejectedRate);
-            response(device, requestId, APP_BUSY, null);
+            reply.accept(APP_BUSY);
             return;
         }
 
@@ -633,7 +711,7 @@ public class TouchService extends AccessibilityService {
                 if (!active(run)) return;
                 tapPending = false;
                 diagnostic(DiagnosticsLog.Event.DispatchCompleted);
-                response(device, requestId, BluetoothGatt.GATT_SUCCESS, null);
+                reply.accept(BluetoothGatt.GATT_SUCCESS);
             }
 
             @Override
@@ -641,7 +719,7 @@ public class TouchService extends AccessibilityService {
                 if (!active(run)) return;
                 tapPending = false;
                 diagnostic(DiagnosticsLog.Event.DispatchRejected);
-                response(device, requestId, APP_REJECTED, null);
+                reply.accept(APP_REJECTED);
             }
         }, main);
         if (accepted) {
@@ -649,7 +727,7 @@ public class TouchService extends AccessibilityService {
         } else {
             tapPending = false;
             diagnostic(DiagnosticsLog.Event.DispatchRejected);
-            response(device, requestId, APP_REJECTED, null);
+            reply.accept(APP_REJECTED);
         }
     }
 

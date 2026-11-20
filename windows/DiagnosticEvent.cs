@@ -26,5 +26,7 @@ internal enum DiagnosticEvent
 	OpenConfirmedDevice,
 	ConfirmedDeviceFallback,
 	ReconnectRetryScheduled,
-	ReconnectRetryStarted
+	ReconnectRetryStarted,
+	RfcommSocketConnecting,
+	RfcommAuthenticationRead
 }
