@@ -10,4 +10,5 @@ internal static class RecoveryWindow
 	internal const int ScanBudgetMs = 3500;
 
 	internal const int AddressProbeBudgetMs = 1250;
+	internal const int UnreachableRetryDelayMs = 1000;
 }

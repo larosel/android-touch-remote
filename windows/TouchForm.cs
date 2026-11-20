@@ -2070,8 +2070,12 @@ internal sealed class TouchForm : Form
 			  attempt.Stage is DiagnosticPhase.ServiceDiscovery or DiagnosticPhase.CharacteristicDiscovery));
 	}
 
-	private async Task ReconnectToConfirmedPeerAsync(string id, CancellationToken token, LinkAttempt attempt)
+	private async Task ReconnectToConfirmedPeerAsync(string id, CancellationToken cancellation, LinkAttempt attempt)
 	{
+		using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+		deadline.CancelAfter(RecoveryWindow.ConnectionBudgetMs);
+		CancellationToken token = deadline.Token;
+
 		using (var direct = CancellationTokenSource.CreateLinkedTokenSource(token))
 		{
 			direct.CancelAfter(RecoveryWindow.ConfirmedDeviceBudgetMs);
@@ -2120,7 +2124,6 @@ internal sealed class TouchForm : Form
 		}
 		using CancellationTokenSource scope = CancellationTokenSource.CreateLinkedTokenSource(intent.Token);
 		shortcutRecovery = scope;
-		scope.CancelAfter(RecoveryWindow.ConnectionBudgetMs);
 		CancellationToken token = scope.Token;
 		diagnostics.Record(DiagnosticEvent.ReconnectStarted);
 		tray.Text = $"{AppInfo.Name} (같은 기기에 재연결 중)";
@@ -2129,7 +2132,23 @@ internal sealed class TouchForm : Form
 		LinkAttempt attempt = new LinkAttempt();
 		try
 		{
-			await ReconnectToConfirmedPeerAsync(id, token, attempt);
+			try
+			{
+				await ReconnectToConfirmedPeerAsync(id, token, attempt);
+			}
+			catch (GattUnavailableException error) when (!token.IsCancellationRequested &&
+				attempt.GattStatus == GattCommunicationStatus.Unreachable)
+			{
+				RecordAttemptFailure(DiagnosticEvent.ReconnectRetryScheduled, attempt, error);
+				ShowStatus("기기와 통신할 수 없습니다. 1초 뒤 한 번 더 연결합니다.");
+				await Task.Delay(RecoveryWindow.UnreachableRetryDelayMs, token);
+				token.ThrowIfCancellationRequested();
+
+				attempt = new LinkAttempt();
+				diagnostics.Record(DiagnosticEvent.ReconnectRetryStarted);
+				ShowStatus("전에 인증한 기기에 한 번 더 연결하는 중입니다.");
+				await ReconnectToConfirmedPeerAsync(id, token, attempt);
+			}
 			if (connectionIntent == intent && command != null)
 			{
 				diagnostics.Record(DiagnosticEvent.Reconnected);
@@ -2143,6 +2162,9 @@ internal sealed class TouchForm : Form
 				Disconnect();
 				ShowStatus(ex.Message);
 			}
+		}
+		catch (OperationCanceledException) when (token.IsCancellationRequested)
+		{
 		}
 		catch (Exception error)
 		{
