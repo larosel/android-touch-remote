@@ -76,6 +76,27 @@ internal sealed class DiagnosticsLog
 		}
 	}
 
+	internal void RecordRfcommReady(bool usesSessionNonce, long elapsedMs)
+	{
+		Append(FormattableString.Invariant($"RfcommReady mode={(usesSessionNonce ? "Session" : "Legacy")} elapsedMs={elapsedMs}"));
+	}
+
+	internal void RecordRfcommLegacyRead(long elapsedMs, long idleMs)
+	{
+		Append(FormattableString.Invariant($"RfcommLegacyChallengeReceived elapsedMs={elapsedMs} idleMs={idleMs}"));
+	}
+
+	internal void RecordRfcommWrite(long inputAgeMs, long idleMs)
+	{
+		Append(FormattableString.Invariant($"RfcommWriteStarted inputAgeMs={inputAgeMs} idleMs={idleMs}"));
+	}
+
+	internal void RecordRfcommReply(byte status, long elapsedMs)
+	{
+		string outcome = status == 0 ? DiagnosticEvent.CommandAccepted.ToString() : $"CommandRejected stage=GestureWrite protocol=0x{status:X2}";
+		Append(FormattableString.Invariant($"{outcome} roundTripMs={elapsedMs}"));
+	}
+
 	internal void RecordConnectionStage(DiagnosticPhase phase, DiagnosticCacheLane? cacheLane)
 	{
 		Append($"ConnectionStage stage={phase} cache={cacheLane}");

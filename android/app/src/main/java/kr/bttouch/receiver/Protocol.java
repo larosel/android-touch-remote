@@ -35,7 +35,11 @@ final class Protocol {
     }
 
     static boolean verifies(byte[] nonce, byte[] frame, long ageMs) {
-        if (ageMs < 0 || ageMs >= EXPIRY_MS || nonce == null || nonce.length != SIZE) return false;
+        return ageMs >= 0 && ageMs < EXPIRY_MS && matchesNonce(nonce, frame);
+    }
+
+    static boolean matchesNonce(byte[] nonce, byte[] frame) {
+        if (nonce == null || nonce.length != SIZE) return false;
         int arguments = argumentLength(frame);
         if (arguments < 0) return false;
         return MessageDigest.isEqual(nonce, Arrays.copyOfRange(frame, 1 + arguments, frame.length));

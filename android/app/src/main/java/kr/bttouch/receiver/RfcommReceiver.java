@@ -17,6 +17,8 @@ import java.util.concurrent.TimeoutException;
 
 final class RfcommReceiver implements Closeable {
     private static final UUID SERVICE = UUID.fromString("4fa7173a-a392-45c5-b485-6bc58acb0503");
+    private static final int LEGACY_CHALLENGE = 0;
+    private static final int START_SESSION = 1;
     private final BluetoothServerSocket server;
     private final String trustedAddress;
     private final Listener listener;
@@ -57,6 +59,7 @@ final class RfcommReceiver implements Closeable {
                     receive(peer);
                 } catch (IOException ignored) {
                     // An interrupted client does not stop the listener.
+                    if (accepted && !isClosed()) DiagnosticsLog.get().record(DiagnosticsLog.Event.RfcommIoFailed);
                 } finally {
                     synchronized (this) {
                         if (client == peer) client = null;
@@ -78,12 +81,17 @@ final class RfcommReceiver implements Closeable {
         byte[] nonce = null;
         long issuedAt = 0;
         boolean authenticated = false;
+        boolean session = false;
+        DiagnosticsLog log = DiagnosticsLog.get();
         for (int opcode; !isClosed() && (opcode = input.read()) != -1; ) {
-            if (opcode == 0) {
+            if ((opcode == LEGACY_CHALLENGE && !session) || (opcode == START_SESSION && !authenticated)) {
+                session = opcode == START_SESSION;
                 nonce = Protocol.random();
                 issuedAt = SystemClock.elapsedRealtime();
                 output.write(nonce);
                 output.flush();
+                log.record(session ? DiagnosticsLog.Event.RfcommSessionStarted
+                        : DiagnosticsLog.Event.RfcommLegacyChallengeSent);
                 if (!authenticated) {
                     authenticated = true;
                     listener.authenticated(peer);
@@ -95,12 +103,27 @@ final class RfcommReceiver implements Closeable {
             byte[] frame = new byte[1 + arguments + Protocol.SIZE];
             frame[0] = (byte) opcode;
             input.readFully(frame, 1, frame.length - 1);
+            long receivedAt = SystemClock.elapsedRealtime();
             byte[] issued = nonce;
             nonce = null;
-            int status = Protocol.verifies(issued, frame, SystemClock.elapsedRealtime() - issuedAt)
-                    ? dispatch(peer, frame) : 128;
-            output.write(status);
+            // On the secure session, each nonce is valid once on this socket, including after idle.
+            boolean verified = session ? Protocol.matchesNonce(issued, frame) : Protocol.verifies(issued, frame, receivedAt - issuedAt);
+            if (!verified) {
+                log.record(DiagnosticsLog.Event.RfcommNonceRejected);
+                if (session) return;
+            }
+            int status = verified ? dispatch(peer, frame) : 128;
+            if (session) {
+                nonce = Protocol.random();
+                byte[] reply = new byte[1 + Protocol.SIZE];
+                reply[0] = (byte) status;
+                System.arraycopy(nonce, 0, reply, 1, Protocol.SIZE);
+                output.write(reply);
+            } else {
+                output.write(status);
+            }
             output.flush();
+            log.recordRfcommReply(status, SystemClock.elapsedRealtime() - receivedAt);
         }
     }
 

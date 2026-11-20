@@ -135,10 +135,25 @@ internal sealed partial class TouchForm
         var link = await RfcommConnection.OpenAsync(peer.BluetoothAddress, token);
         try
         {
+            long startedAt = Environment.TickCount64;
             attempt.Enter(DiagnosticPhase.AuthenticationRead);
             diagnostics.Record(DiagnosticEvent.RfcommAuthenticationRead);
-            await link.ReadChallengeAsync(token);
+            try
+            {
+                await link.StartSessionAsync(token);
+            }
+            catch (IOException error) when (!token.IsCancellationRequested && RfcommConnection.PeerClosedDuringHandshake(error))
+            {
+                // Older receivers close the socket when they receive the session request.
+                RecordAttemptFailure(DiagnosticEvent.RfcommLegacyFallback, attempt, error);
+                link.Dispose();
+                attempt.Enter(DiagnosticPhase.Open);
+                link = await RfcommConnection.OpenAsync(peer.BluetoothAddress, token);
+                attempt.Enter(DiagnosticPhase.AuthenticationRead);
+                await link.ReadLegacyChallengeAsync(token);
+            }
             token.ThrowIfCancellationRequested();
+            diagnostics.RecordRfcommReady(link.UsesSessionNonce, Environment.TickCount64 - startedAt);
             InvalidateGestures();
             rfcommLink = link;
             linkIdentity = new LinkState();
@@ -159,7 +174,8 @@ internal sealed partial class TouchForm
     private async Task SendRfcommCommandAsync(LiveGestureQueue<Binding>.Entry entry, RfcommConnection link,
         CancellationTokenSource intent, LinkState identity, CancellationToken pumpToken)
     {
-        if (IsGestureExpired(entry, DiagnosticEvent.GestureExpiredBeforeRead) || pumpToken.IsCancellationRequested) return;
+        DiagnosticEvent expiration = link.UsesSessionNonce ? DiagnosticEvent.GestureExpiredBeforeWrite : DiagnosticEvent.GestureExpiredBeforeRead;
+        if (IsGestureExpired(entry, expiration) || pumpToken.IsCancellationRequested) return;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(pumpToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(8));
         LinkAttempt attempt = new();
@@ -172,30 +188,50 @@ internal sealed partial class TouchForm
                 HandleConnectionLoss(identity, reconnect: true);
                 return;
             }
-            byte[] nonce = await link.ReadChallengeAsync(deadline.Token);
+            long idleMs = Environment.TickCount64 - link.LastReplyAt;
+            byte[] nonce;
+            if (link.UsesSessionNonce)
+            {
+                nonce = link.SessionNonce;
+            }
+            else
+            {
+                long readStartedAt = Environment.TickCount64;
+                nonce = await link.ReadLegacyChallengeAsync(deadline.Token);
+                diagnostics.RecordRfcommLegacyRead(Environment.TickCount64 - readStartedAt, idleMs);
+                expiration = DiagnosticEvent.GestureExpiredAfterRead;
+            }
             if (!IsCurrentLink(intent, identity) || editing || pumpToken.IsCancellationRequested ||
-                    IsGestureExpired(entry, DiagnosticEvent.GestureExpiredAfterRead)) return;
+                    IsGestureExpired(entry, expiration)) return;
 
             Binding binding = entry.Value;
             var (x, y) = binding.EffectivePosition;
             byte[] frame = TouchProtocol.Frame(nonce, binding.WireAction, Bindings.ToWireAxis(x), Bindings.ToWireAxis(y));
             writing = true;
             attempt.Enter(DiagnosticPhase.GestureWrite);
+            long writeStartedAt = Environment.TickCount64;
+            diagnostics.RecordRfcommWrite(writeStartedAt - entry.ReceivedAt, idleMs);
             byte reply = await link.SendAsync(frame, deadline.Token);
             if (!IsCurrentLink(intent, identity) || editing || pumpToken.IsCancellationRequested) return;
+            diagnostics.RecordRfcommReply(reply, Environment.TickCount64 - writeStartedAt);
             if (reply == 0)
             {
-                diagnostics.Record(DiagnosticEvent.CommandAccepted);
                 ShowStatus($"[{binding.Shortcut.Label}  {binding.ActionLabel}] 제스처 요청을 받았습니다.");
             }
             else
             {
-                attempt.ProtocolError = reply;
-                RecordAttemptFailure(DiagnosticEvent.CommandRejected, attempt);
                 ShowStatus(reply == 129 ? "기기가 앞선 입력을 처리 중입니다." : "제스처를 적용하지 못했습니다. 기기의 화면과 잠금 상태를 확인하세요.");
             }
         }
-        catch (Exception error) when (error is IOException or SocketException or ObjectDisposedException or OperationCanceledException)
+        catch (OperationCanceledException error)
+        {
+            if (!IsCurrentLink(intent, identity)) return;
+            if (!pumpToken.IsCancellationRequested)
+                RecordAttemptFailure(writing ? DiagnosticEvent.WriteTimeout : DiagnosticEvent.ReadTimeout, attempt, error);
+            // A canceled read may have consumed part of a reply. Reuse requires a fresh socket.
+            HandleConnectionLoss(identity, reconnect: !writing && !editing && !pumpToken.IsCancellationRequested);
+        }
+        catch (Exception error) when (error is IOException or SocketException or ObjectDisposedException)
         {
             if (!IsCurrentLink(intent, identity)) return;
             RecordAttemptFailure(writing ? DiagnosticEvent.WriteFailed : DiagnosticEvent.ReadFailed, attempt, error);

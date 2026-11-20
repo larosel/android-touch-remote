@@ -31,6 +31,7 @@ internal enum DiagnosticEvent
 	GestureExpiredInQueue,
 	GestureExpiredBeforeRead,
 	GestureExpiredAfterRead,
+	GestureExpiredBeforeWrite,
 	GestureQueueCleared,
 	ConnectionStatusChanged,
 	SessionStatusChanged,
@@ -40,5 +41,6 @@ internal enum DiagnosticEvent
 	ReconnectRetryScheduled,
 	ReconnectRetryStarted,
 	RfcommSocketConnecting,
-	RfcommAuthenticationRead
+	RfcommAuthenticationRead,
+	RfcommLegacyFallback
 }

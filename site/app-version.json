@@ -1,10 +1,10 @@
 {
   "windows": {
-    "version_code": 32,
-    "version": "0.32"
+    "version_code": 33,
+    "version": "0.33"
   },
   "android": {
-    "version_code": 32,
-    "version": "0.32"
+    "version_code": 33,
+    "version": "0.33"
   }
 }

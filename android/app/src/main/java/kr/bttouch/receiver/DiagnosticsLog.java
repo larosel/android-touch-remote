@@ -42,6 +42,10 @@ final class DiagnosticsLog {
         GattUnexpectedService,
         PeerConnected,
         PeerDisconnected,
+        RfcommSessionStarted,
+        RfcommLegacyChallengeSent,
+        RfcommNonceRejected,
+        RfcommIoFailed,
         ChallengeRead,
         ChallengeIssued,
         ResponseFailed,
@@ -83,6 +87,10 @@ final class DiagnosticsLog {
 
     synchronized void recordStatus(StatusEvent statusEvent, int i) {
         add(statusEvent.name() + " status=" + ((i < 0 || i > 65535) ? "Unknown" : Integer.toString(i)));
+    }
+
+    synchronized void recordRfcommReply(int status, long elapsedMs) {
+        add("RfcommReplySent status=" + status + " elapsedMs=" + elapsedMs);
     }
 
     synchronized String snapshot() {

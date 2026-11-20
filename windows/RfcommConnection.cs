@@ -16,10 +16,16 @@ internal sealed class RfcommConnection : IDisposable
     private const SocketOptionName RequireAuthentication = (SocketOptionName)unchecked((int)0x80000001);
     private const SocketOptionName RequireEncryption = (SocketOptionName)2;
     private static readonly Guid Service = new Guid("4fa7173a-a392-45c5-b485-6bc58acb0503");
-    private static readonly byte[] ChallengeRequest = { 0 };
+    private static readonly byte[] LegacyChallengeRequest = { 0 };
+    private static readonly byte[] SessionChallengeRequest = { 1 };
 
     private readonly Socket socket;
     private readonly NetworkStream stream;
+    private byte[]? nextNonce;
+
+    public bool UsesSessionNonce { get; private set; }
+    public long LastReplyAt { get; private set; }
+    public byte[] SessionNonce => nextNonce ?? throw new IOException("Missing RFCOMM session nonce.");
 
     private RfcommConnection(Socket socket)
     {
@@ -64,21 +70,40 @@ internal sealed class RfcommConnection : IDisposable
         }
     }
 
-    public async Task<byte[]> ReadChallengeAsync(CancellationToken token)
+    public async Task StartSessionAsync(CancellationToken token)
     {
-        await stream.WriteAsync(ChallengeRequest, token);
+        nextNonce = await ReadChallengeAsync(SessionChallengeRequest, token);
+        UsesSessionNonce = true;
+    }
+
+    public Task<byte[]> ReadLegacyChallengeAsync(CancellationToken token)
+        => ReadChallengeAsync(LegacyChallengeRequest, token);
+
+    private async Task<byte[]> ReadChallengeAsync(byte[] request, CancellationToken token)
+    {
+        await stream.WriteAsync(request, token);
         byte[] nonce = new byte[TouchProtocol.NonceLength];
         await stream.ReadExactlyAsync(nonce, token);
+        LastReplyAt = Environment.TickCount64;
         return nonce;
     }
 
     public async Task<byte> SendAsync(byte[] frame, CancellationToken token)
     {
+        nextNonce = null;
         await stream.WriteAsync(frame, token);
-        byte[] reply = new byte[1];
+        byte[] reply = new byte[UsesSessionNonce ? 1 + TouchProtocol.NonceLength : 1];
         await stream.ReadExactlyAsync(reply, token);
+        if (UsesSessionNonce) nextNonce = reply[1..];
+        LastReplyAt = Environment.TickCount64;
         return reply[0];
     }
+
+    public static bool PeerClosedDuringHandshake(IOException error)
+        => error is EndOfStreamException || error.InnerException is SocketException
+        {
+            SocketErrorCode: SocketError.ConnectionReset or SocketError.ConnectionAborted or SocketError.Shutdown
+        };
 
     public void Dispose() => stream.Dispose();
 
