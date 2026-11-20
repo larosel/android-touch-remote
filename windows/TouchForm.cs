@@ -172,7 +172,7 @@ internal sealed class TouchForm : Form
 	private readonly TableLayoutPanel mainContent = new TableLayoutPanel
 	{
 		ColumnCount = 2,
-		RowCount = 9,
+		RowCount = 8,
 		Dock = DockStyle.Top,
 		AutoSize = true,
 		AutoSizeMode = AutoSizeMode.GrowAndShrink,
@@ -244,12 +244,6 @@ internal sealed class TouchForm : Form
 
 	private readonly CancellationTokenSource lifetime = new CancellationTokenSource();
 
-	private readonly CheckBox autoStart = new CheckBox
-	{
-		AutoSize = true,
-		Text = "Windows 로그인 시 트레이에서 자동 시작"
-	};
-
 	private readonly Icon? brandedIcon = ReadBrandIcon();
 
 	private readonly NotifyIcon tray = new NotifyIcon();
@@ -301,8 +295,6 @@ internal sealed class TouchForm : Form
 	private bool editing;
 
 	private bool exiting;
-
-	private bool updatingAutoStart;
 
 	private readonly Dictionary<int, Binding> registered = new Dictionary<int, Binding>();
 
@@ -363,8 +355,6 @@ internal sealed class TouchForm : Form
 		flowLayoutPanel.Controls.AddRange(new Control[2] { disconnect, settings });
 		mainContent.Controls.Add(flowLayoutPanel, 0, 6);
 		mainContent.SetColumnSpan(flowLayoutPanel, 2);
-		mainContent.Controls.Add(autoStart, 0, 7);
-		mainContent.SetColumnSpan(autoStart, 2);
 		FlowLayoutPanel flowLayoutPanel2 = new FlowLayoutPanel
 		{
 			AutoSize = true,
@@ -384,7 +374,7 @@ internal sealed class TouchForm : Form
 			guide,
 			copyDiagnostics
 		});
-		mainContent.Controls.Add(flowLayoutPanel2, 0, 8);
+		mainContent.Controls.Add(flowLayoutPanel2, 0, 7);
 		mainContent.SetColumnSpan(flowLayoutPanel2, 2);
 		mainScrollBody.Controls.Add(mainContent);
 		mainStatusArea.Controls.Add(status);
@@ -448,11 +438,6 @@ internal sealed class TouchForm : Form
 		};
 		LoadHotkeys();
 		InitializeTray();
-		ReadAutoStart();
-		autoStart.CheckedChanged += delegate
-		{
-			ChangeAutoStart();
-		};
 		UpdateControls();
 	}
 
@@ -732,42 +717,6 @@ internal sealed class TouchForm : Form
 			}
 			Activate();
 			MaybeSearchOnFirstShow();
-		}
-	}
-
-	private void ReadAutoStart()
-	{
-		updatingAutoStart = true;
-		try
-		{
-			autoStart.Checked = LoginStartup.IsEnabled();
-		}
-		catch (Exception ex) when (((ex is UnauthorizedAccessException || ex is IOException || ex is SecurityException) ? 1 : 0) != 0)
-		{
-			autoStart.Enabled = false;
-			ShowStatus("Windows 로그인 설정을 읽을 수 없습니다.");
-		}
-		finally
-		{
-			updatingAutoStart = false;
-		}
-	}
-
-	private void ChangeAutoStart()
-	{
-		if (updatingAutoStart)
-		{
-			return;
-		}
-		try
-		{
-			LoginStartup.SetEnabled(autoStart.Checked);
-			ShowStatus(autoStart.Checked ? "다음 Windows 로그인부터 트레이에서 시작합니다. 처음 창을 열면 검색하고, 전에 연결한 기기가 있으면 자동 연결을 시도합니다." : "Windows 로그인 시 자동 시작하지 않습니다.");
-		}
-		catch (Exception ex) when (((ex is UnauthorizedAccessException || ex is IOException || ex is InvalidOperationException || ex is ArgumentException || ex is SecurityException) ? 1 : 0) != 0)
-		{
-			ReadAutoStart();
-			ShowStatus("Windows 로그인 설정을 바꾸지 못했습니다: " + ex.Message);
 		}
 	}
 

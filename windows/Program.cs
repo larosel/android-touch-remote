@@ -10,18 +10,20 @@ internal static class Program
 	[STAThread]
 	private static void Main(string[] args)
 	{
+		LoginStartup.RemoveLegacyRegistration();
+		if (args.Length == 1 && args[0] == LoginStartup.LegacyTrayArgument)
+		{
+			return;
+		}
+
 		ApplicationConfiguration.Initialize();
-		bool flag = args != null && args.Length == 1 && args[0] == "--tray";
 		using WindowsIdentity windowsIdentity = WindowsIdentity.GetCurrent();
 		string text = windowsIdentity.User?.Value ?? "user";
 		bool createdNew;
 		using Mutex mutex = new Mutex(initiallyOwned: true, "Local\\GalaxyTouch_" + text, out createdNew);
 		if (!createdNew)
 		{
-			if (!flag)
-			{
-				MessageBox.Show($"이미 실행 중입니다. 알림 영역의 {AppInfo.Name} 아이콘을 더블클릭해 여세요.", AppInfo.Name, MessageBoxButtons.OK, MessageBoxIcon.Asterisk);
-			}
+			MessageBox.Show($"이미 실행 중입니다. 알림 영역의 {AppInfo.Name} 아이콘을 더블클릭해 여세요.", AppInfo.Name, MessageBoxButtons.OK, MessageBoxIcon.Asterisk);
 			return;
 		}
 		try
@@ -34,14 +36,7 @@ internal static class Program
 				{
 					context.ExitThread();
 				};
-				if (!flag)
-				{
-					touchForm.Show();
-				}
-				else
-				{
-					_ = touchForm.Handle;
-				}
+				touchForm.Show();
 				Application.Run(context);
 			}
 			finally
