@@ -6,6 +6,7 @@ internal static class RecoveryWindow
 
 	// Reserve time for a fresh scan and authenticated attach inside the 15-second recovery.
 	internal const int ConfirmedDeviceBudgetMs = 4000;
+	internal const int CachedMetadataBudgetMs = 800;
 
 	internal const int ScanBudgetMs = 3500;
 

@@ -1259,13 +1259,15 @@ internal sealed class TouchForm : Form
 		return flag;
 	}
 
-	private async Task<(GattDeviceService Service, GattCharacteristic Target)> DiscoverGattLaneAsync(BluetoothLEDevice candidate, BluetoothCacheMode metadataMode, CancellationToken overall, LinkAttempt attempt)
+	private async Task<(GattDeviceService Service, GattCharacteristic Target)> DiscoverGattLaneAsync(
+		BluetoothLEDevice candidate, BluetoothCacheMode metadataMode, CancellationToken overall, LinkAttempt attempt,
+		int? metadataBudgetMs = null)
 	{
 		attempt.CacheLane = ((metadataMode != BluetoothCacheMode.Cached) ? DiagnosticCacheLane.Uncached : DiagnosticCacheLane.Cached);
 		using CancellationTokenSource metadataDeadline = CancellationTokenSource.CreateLinkedTokenSource(overall);
-		if (metadataMode == BluetoothCacheMode.Cached)
+		if (metadataBudgetMs is int budget)
 		{
-			metadataDeadline.CancelAfter(TimeSpan.FromSeconds(3.0));
+			metadataDeadline.CancelAfter(budget);
 		}
 		CancellationToken metadata = metadataDeadline.Token;
 		GattDeviceService pendingService = null;
@@ -1366,7 +1368,9 @@ internal sealed class TouchForm : Form
 		}
 	}
 
-	private async Task AttachAuthenticatedAsync(BluetoothLEDevice candidate, CancellationToken cancellationToken, LinkAttempt attempt, bool preferCached)
+	private async Task AttachAuthenticatedAsync(
+		BluetoothLEDevice candidate, CancellationToken cancellationToken, LinkAttempt attempt, bool preferCached,
+		int cachedMetadataBudgetMs = 3000)
 	{
 		using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 		deadline.CancelAfter(TimeSpan.FromSeconds(15.0));
@@ -1383,7 +1387,8 @@ internal sealed class TouchForm : Form
 			{
 				try
 				{
-					(pendingService, target) = await DiscoverGattLaneAsync(candidate, BluetoothCacheMode.Cached, token, attempt);
+					(pendingService, target) = await DiscoverGattLaneAsync(
+						candidate, BluetoothCacheMode.Cached, token, attempt, cachedMetadataBudgetMs);
 				}
 				catch (Exception error) when (ShouldFallBackFromCache(error, token))
 				{
@@ -1961,7 +1966,8 @@ internal sealed class TouchForm : Form
 		return null;
 	}
 
-	private async Task AttachRecoveryPeerAsync(BluetoothLEDevice? candidate, string expectedId, CancellationToken token, LinkAttempt attempt)
+	private async Task AttachRecoveryPeerAsync(
+		BluetoothLEDevice? candidate, string expectedId, CancellationToken token, LinkAttempt attempt, bool preferCached)
 	{
 		if (candidate is null)
 		{
@@ -1980,7 +1986,7 @@ internal sealed class TouchForm : Form
 			{
 				throw new PairingRequiredException("기존 인증 페어링을 찾지 못했습니다. 직접 다시 연결하세요.");
 			}
-			await AttachAuthenticatedAsync(candidate, token, attempt, preferCached: false);
+			await AttachAuthenticatedAsync(candidate, token, attempt, preferCached, RecoveryWindow.CachedMetadataBudgetMs);
 		}
 		catch
 		{
@@ -2034,7 +2040,7 @@ internal sealed class TouchForm : Form
 			{
 				direct.Token.ThrowIfCancellationRequested();
 				var candidate = await BluetoothLEDevice.FromIdAsync(id).AsTask(direct.Token);
-				await AttachRecoveryPeerAsync(candidate, id, direct.Token, attempt);
+				await AttachRecoveryPeerAsync(candidate, id, direct.Token, attempt, preferCached: true);
 				return;
 			}
 			catch (Exception error) when (!token.IsCancellationRequested && CanRetryRecoveryByScan(error, attempt))
@@ -2056,7 +2062,7 @@ internal sealed class TouchForm : Form
 		attempt.Enter(DiagnosticPhase.Open);
 		var match = await ResolveFreshRecoveryDeviceAsync(peers, id, token)
 			?? throw new IOException("새 검색에서 전에 인증한 기기를 확인할 수 없습니다.");
-		await AttachRecoveryPeerAsync(match.Device, id, token, attempt);
+		await AttachRecoveryPeerAsync(match.Device, id, token, attempt, preferCached: false);
 		selectedPeer = match.FreshPeer;
 	}
 
