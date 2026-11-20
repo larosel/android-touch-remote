@@ -845,6 +845,7 @@ internal sealed partial class TouchForm : Form
 				}
 				else
 				{
+					diagnostics.RecordHotkeyRegistrationFailure(Marshal.GetLastPInvokeError());
 					list.Add(value.Shortcut.Label);
 				}
 			}
@@ -1514,27 +1515,37 @@ internal sealed partial class TouchForm : Form
 
 	private void SubmitGesture(Binding binding)
 	{
-		if (!binding.IsDispatchable || closing || editing || shortcutRecovery != null)
+		if (!binding.IsDispatchable || closing || editing)
 		{
 			return;
 		}
-		CancellationTokenSource cancellationTokenSource = connectionIntent;
-		if (cancellationTokenSource != null && sessionCanRecover)
+		if (shortcutRecovery != null)
 		{
-			if (!HasCommandLink)
-			{
-				_ = RecoverOnShortcutAsync(cancellationTokenSource);
-			}
-			else if (!gestureQueue.Enqueue(binding, Environment.TickCount64))
-			{
-				diagnostics.Record(DiagnosticEvent.QueueFull);
-				ShowStatus("입력이 너무 빨라 새 단축키 하나를 건너뛰었습니다.");
-			}
-			else
-			{
-				StartGesturePump();
-			}
+			diagnostics.Record(DiagnosticEvent.HotkeyIgnoredDuringReconnect);
+			return;
 		}
+		if (connectionIntent is not { } intent || !sessionCanRecover)
+		{
+			diagnostics.Record(DiagnosticEvent.HotkeyIgnoredWithoutConnection);
+			return;
+		}
+		if (!HasCommandLink)
+		{
+			diagnostics.Record(DiagnosticEvent.HotkeyTriggeredReconnect);
+			_ = RecoverOnShortcutAsync(intent);
+			return;
+		}
+
+		bool queued = gestureQueue.Enqueue(binding, Environment.TickCount64, out int expiredCount);
+		diagnostics.RecordGestureCount(DiagnosticEvent.GestureExpiredInQueue, expiredCount);
+		if (!queued)
+		{
+			diagnostics.Record(DiagnosticEvent.QueueFull);
+			ShowStatus("입력이 너무 빨라 새 단축키 하나를 건너뛰었습니다.");
+			return;
+		}
+		diagnostics.Record(DiagnosticEvent.GestureQueued);
+		StartGesturePump();
 	}
 
 	private void StartGesturePump()
@@ -1560,7 +1571,7 @@ internal sealed partial class TouchForm : Form
 
 	private void InvalidateGestures()
 	{
-		gestureQueue.Clear();
+		diagnostics.RecordGestureCount(DiagnosticEvent.GestureQueueCleared, gestureQueue.Clear());
 		gesturePump?.Cancel();
 	}
 
@@ -1577,7 +1588,13 @@ internal sealed partial class TouchForm : Form
 				{
 					await Task.Delay(TimeSpan.FromMilliseconds(nextGestureAt - tickCount), token);
 				}
-				if (!IsCurrentLink(intent, identity) || editing || token.IsCancellationRequested || !gestureQueue.TryTake(Environment.TickCount64, out var entry))
+				if (!IsCurrentLink(intent, identity) || editing || token.IsCancellationRequested)
+				{
+					break;
+				}
+				bool found = gestureQueue.TryTake(Environment.TickCount64, out var entry, out int expiredCount);
+				diagnostics.RecordGestureCount(DiagnosticEvent.GestureExpiredInQueue, expiredCount);
+				if (!found)
 				{
 					break;
 				}
@@ -1591,7 +1608,7 @@ internal sealed partial class TouchForm : Form
 				}
 				if (IsCurrentLink(intent, identity))
 				{
-					nextGestureAt = Environment.TickCount64 + 110;
+					nextGestureAt = Environment.TickCount64 + LiveGestureQueue<Binding>.PacingMs;
 				}
 			}
 		}
@@ -1613,9 +1630,19 @@ internal sealed partial class TouchForm : Form
 		}
 	}
 
+	private bool IsGestureExpired(LiveGestureQueue<Binding>.Entry entry, DiagnosticEvent code)
+	{
+		if (!entry.IsExpired(Environment.TickCount64))
+		{
+			return false;
+		}
+		diagnostics.Record(code);
+		return true;
+	}
+
 	private async Task SendCommandAsync(LiveGestureQueue<Binding>.Entry entry, GattCharacteristic target, CancellationTokenSource intent, LinkState identity, CancellationToken pumpToken)
 	{
-		if (entry.IsExpired(Environment.TickCount64) || pumpToken.IsCancellationRequested)
+		if (IsGestureExpired(entry, DiagnosticEvent.GestureExpiredBeforeRead) || pumpToken.IsCancellationRequested)
 		{
 			return;
 		}
@@ -1651,7 +1678,7 @@ internal sealed partial class TouchForm : Form
 			{
 				throw new InvalidOperationException($"기기가 연결 확인에 응답하지 않았습니다: {gattReadResult.Status}.");
 			}
-			if (entry.IsExpired(Environment.TickCount64))
+			if (IsGestureExpired(entry, DiagnosticEvent.GestureExpiredAfterRead))
 			{
 				return;
 			}
@@ -2266,14 +2293,23 @@ internal sealed partial class TouchForm : Form
 
 	protected override void WndProc(ref Message m)
 	{
-		if (!editing && m.Msg == 786)
+		if (m.Msg == 786) // WM_HOTKEY
 		{
-			int key = ((IntPtr)m.WParam).ToInt32();
-			long num = ((IntPtr)m.LParam).ToInt64();
-			if (registered.TryGetValue(key, out var value) && ((int)num & 0xF) == (int)value.Shortcut.Modifiers && ((int)(num >> 16) & 0xFFFF) == (int)value.Shortcut.Key)
+			diagnostics.Record(DiagnosticEvent.HotkeyReceived);
+			if (editing)
 			{
-				SubmitGesture(value);
-				return;
+				diagnostics.Record(DiagnosticEvent.HotkeyIgnoredWhileEditing);
+			}
+			else
+			{
+				int key = ((IntPtr)m.WParam).ToInt32();
+				long num = ((IntPtr)m.LParam).ToInt64();
+				if (registered.TryGetValue(key, out var value) && ((int)num & 0xF) == (int)value.Shortcut.Modifiers && ((int)(num >> 16) & 0xFFFF) == (int)value.Shortcut.Key)
+				{
+					SubmitGesture(value);
+					return;
+				}
+				diagnostics.Record(DiagnosticEvent.HotkeyIgnoredStaleRegistration);
 			}
 		}
 		base.WndProc(ref m);

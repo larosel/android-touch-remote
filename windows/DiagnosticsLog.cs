@@ -63,6 +63,19 @@ internal sealed class DiagnosticsLog
 		Append($"RecoveryScanCompleted peers={count}");
 	}
 
+	internal void RecordHotkeyRegistrationFailure(int error)
+	{
+		Append(FormattableString.Invariant($"{DiagnosticEvent.HotkeyRegistrationFailed} win32={error}"));
+	}
+
+	internal void RecordGestureCount(DiagnosticEvent code, int count)
+	{
+		if (count > 0)
+		{
+			Append(FormattableString.Invariant($"{code} count={count}"));
+		}
+	}
+
 	internal void RecordConnectionStage(DiagnosticPhase phase, DiagnosticCacheLane? cacheLane)
 	{
 		Append($"ConnectionStage stage={phase} cache={cacheLane}");
@@ -148,7 +161,7 @@ internal sealed class DiagnosticsLog
 	{
 		lock (gate)
 		{
-			if (rows.Count >= 150)
+			if (rows.Count >= Capacity)
 			{
 				rows.Dequeue();
 			}

@@ -159,7 +159,7 @@ internal sealed partial class TouchForm
     private async Task SendRfcommCommandAsync(LiveGestureQueue<Binding>.Entry entry, RfcommConnection link,
         CancellationTokenSource intent, LinkState identity, CancellationToken pumpToken)
     {
-        if (entry.IsExpired(Environment.TickCount64) || pumpToken.IsCancellationRequested) return;
+        if (IsGestureExpired(entry, DiagnosticEvent.GestureExpiredBeforeRead) || pumpToken.IsCancellationRequested) return;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(pumpToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(8));
         LinkAttempt attempt = new();
@@ -174,7 +174,7 @@ internal sealed partial class TouchForm
             }
             byte[] nonce = await link.ReadChallengeAsync(deadline.Token);
             if (!IsCurrentLink(intent, identity) || editing || pumpToken.IsCancellationRequested ||
-                    entry.IsExpired(Environment.TickCount64)) return;
+                    IsGestureExpired(entry, DiagnosticEvent.GestureExpiredAfterRead)) return;
 
             Binding binding = entry.Value;
             var (x, y) = binding.EffectivePosition;

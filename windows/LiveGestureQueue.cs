@@ -8,7 +8,7 @@ internal sealed class LiveGestureQueue<T>
 	{
 		public bool IsExpired(long now)
 		{
-			return now - ReceivedAt >= 650;
+			return now - ReceivedAt >= LifetimeMs;
 		}
 	}
 
@@ -22,10 +22,10 @@ internal sealed class LiveGestureQueue<T>
 
 	public int Count => pending.Count;
 
-	public bool Enqueue(T value, long now)
+	public bool Enqueue(T value, long now, out int expiredCount)
 	{
-		PurgeExpired(now);
-		if (pending.Count >= 4)
+		expiredCount = PurgeExpired(now);
+		if (pending.Count >= MaximumPending)
 		{
 			return false;
 		}
@@ -33,23 +33,27 @@ internal sealed class LiveGestureQueue<T>
 		return true;
 	}
 
-	public bool TryTake(long now, out Entry entry)
+	public bool TryTake(long now, out Entry entry, out int expiredCount)
 	{
-		PurgeExpired(now);
+		expiredCount = PurgeExpired(now);
 		return pending.TryDequeue(out entry);
 	}
 
-	public void Clear()
+	public int Clear()
 	{
+		int count = pending.Count;
 		pending.Clear();
+		return count;
 	}
 
-	private void PurgeExpired(long now)
+	private int PurgeExpired(long now)
 	{
-		Entry result;
-		while (pending.TryPeek(out result) && result.IsExpired(now))
+		int count = 0;
+		while (pending.TryPeek(out var entry) && entry.IsExpired(now))
 		{
 			pending.Dequeue();
+			count++;
 		}
+		return count;
 	}
 }
