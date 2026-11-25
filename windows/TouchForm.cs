@@ -9,7 +9,6 @@ using Size = System.Drawing.Size;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Security;
 using System.Text.Json;
@@ -224,10 +223,10 @@ internal sealed partial class TouchForm : Form
 		Text = "단축키 설정"
 	};
 
-	private readonly Button checkUpdate = new Button
+	private readonly Button openReleases = new Button
 	{
 		AutoSize = true,
-		Text = "업데이트 확인"
+		Text = "업데이트 다운로드"
 	};
 
 	private readonly Button guide = new Button
@@ -372,7 +371,7 @@ internal sealed partial class TouchForm : Form
 				AutoSize = true,
 				Anchor = AnchorStyles.Left
 			},
-			checkUpdate,
+			openReleases,
 			guide,
 			copyDiagnostics
 		});
@@ -421,13 +420,13 @@ internal sealed partial class TouchForm : Form
 		{
 			EditHotkeys();
 		};
-		checkUpdate.Click += async delegate
+		openReleases.Click += delegate
 		{
-			await CheckUpdateAsync();
+			OpenWebPage(AppInfo.RepositoryUrl + "/releases/latest", "GitHub Releases");
 		};
 		guide.Click += delegate
 		{
-			OpenGuide();
+			OpenWebPage(AppInfo.RepositoryUrl + "#readme", "사용 설명서");
 		};
 		copyDiagnostics.Click += delegate
 		{
@@ -644,46 +643,18 @@ internal sealed partial class TouchForm : Form
 		return (Icon)icon.Clone();
 	}
 
-	private async Task CheckUpdateAsync()
-	{
-		if (closing || !checkUpdate.Enabled)
-		{
-			return;
-		}
-		checkUpdate.Enabled = false;
-		ShowStatus("업데이트를 확인하는 중입니다…");
-		try
-		{
-			ReleaseCheck.Update update = await ReleaseCheck.FetchAsync(lifetime.Token);
-			ShowStatus(update.Code > AppInfo.VersionCode
-				? "새 버전 " + update.Version + "이 있습니다. 사용 설명서에서 직접 내려받을 수 있습니다."
-				: "최신 버전(" + AppInfo.Version + ")을 사용 중입니다.");
-		}
-		catch (Exception ex) when (((ex is HttpRequestException || ex is IOException || ex is InvalidDataException || ex is JsonException || ex is OperationCanceledException) ? 1 : 0) != 0)
-		{
-			ShowStatus("업데이트를 확인하지 못했습니다. 네트워크나 안내 페이지를 확인해 주세요.");
-		}
-		finally
-		{
-			if (!closing)
-			{
-				checkUpdate.Enabled = true;
-			}
-		}
-	}
-
-	private void OpenGuide()
+	private void OpenWebPage(string url, string label)
 	{
 		try
 		{
-			Process.Start(new ProcessStartInfo(ReleaseCheck.Site)
+			Process.Start(new ProcessStartInfo(url)
 			{
 				UseShellExecute = true
 			})?.Dispose();
 		}
-		catch (Exception ex) when (((ex is Win32Exception || ex is InvalidOperationException) ? 1 : 0) != 0)
+		catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
 		{
-			ShowStatus("기본 브라우저에서 사용 설명서를 열지 못했습니다.");
+			ShowStatus($"기본 브라우저에서 {label} 페이지를 열지 못했습니다.");
 		}
 	}
 

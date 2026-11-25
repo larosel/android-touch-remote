@@ -2,14 +2,12 @@ package kr.bttouch.receiver;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
@@ -29,16 +27,15 @@ import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
-import org.json.JSONException;
 
 public class MainActivity extends Activity {
     private static final int BT = 8;
     private static final int CONNECTION_TOAST_PERMISSION = 9;
     private static final String ASKED_FOR_CONNECTION_TOAST = "asked_for_connection_toast";
+    private static final String REPOSITORY_URL = "https://github.com/SungwookJi/android-touch-remote";
     private Spinner app;
     private Spinner receiveMode;
     private TextView linkStatus;
@@ -257,72 +254,28 @@ public class MainActivity extends Activity {
         } catch (PackageManager.NameNotFoundException e) {
             packageInfo = null;
         }
-        final long longVersionCode = packageInfo == null ? 0L : packageInfo.getLongVersionCode();
         String str = (packageInfo == null || packageInfo.versionName == null) ? "알 수 없음" : packageInfo.versionName;
         LinearLayout linearLayout2 = new LinearLayout(this);
         linearLayout2.setOrientation(0);
         linearLayout2.setGravity(16);
         linearLayout.addView(linearLayout2, -1, -2);
-        final Button button = new Button(this);
-        button.setText("업데이트 확인");
-        button.setOnClickListener(view -> checkForUpdate(button, longVersionCode, str));
+        Button button = new Button(this);
+        button.setText("업데이트 다운로드");
+        button.setOnClickListener(view -> openWebPage(REPOSITORY_URL + "/releases/latest", "GitHub Releases"));
         linearLayout2.addView(button, new LinearLayout.LayoutParams(0, -2, 1.0f));
         TextView textView = new TextView(this);
         textView.setText("현재 버전 " + str);
         textView.setGravity(17);
         textView.setTextSize(15.0f);
         linearLayout2.addView(textView, new LinearLayout.LayoutParams(0, -2, 1.0f));
-        button(linearLayout, "사용 설명서", this::openGuide);
+        button(linearLayout, "사용 설명서", () -> openWebPage(REPOSITORY_URL + "#readme", "사용 설명서"));
     }
 
-    public void openGuide() {
+    private void openWebPage(String url, String label) {
         try {
-            startActivity(new Intent("android.intent.action.VIEW", Uri.parse(UpdateInfo.GUIDE_URL)).addCategory("android.intent.category.BROWSABLE"));
-        } catch (ActivityNotFoundException e) {
-            toast("설명서를 열 웹 브라우저가 없습니다.");
-        }
-    }
-
-    private void openDownload() {
-        try {
-            Uri apk = Uri.parse(UpdateInfo.GUIDE_URL + "AndroidTouchRemote.apk");
-            startActivity(new Intent(Intent.ACTION_VIEW, apk).addCategory(Intent.CATEGORY_BROWSABLE));
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE));
         } catch (ActivityNotFoundException | SecurityException e) {
-            toast("다운로드 링크를 열 웹 브라우저가 없습니다.");
-        }
-    }
-
-    private void checkForUpdate(final Button button, final long j, final String str) {
-        if (j <= 0) {
-            toast("설치된 앱 버전을 읽을 수 없습니다.");
-            return;
-        }
-        button.setEnabled(false);
-        button.setText("확인 중…");
-        new Thread(() -> {
-            UpdateInfo result;
-            try {
-                result = UpdateInfo.check();
-            } catch (IOException | RuntimeException | JSONException ignored) {
-                result = null;
-            }
-            UpdateInfo response = result;
-            handler.post(() -> showUpdateResult(button, response, j, str));
-        }, "manual-update-check").start();
-    }
-
-    private void showUpdateResult(Button button, UpdateInfo updateInfo, long j, String str) {
-        if (isFinishing() || isDestroyed()) {
-            return;
-        }
-        button.setEnabled(true);
-        button.setText("업데이트 확인");
-        if (updateInfo == null) {
-            toast("업데이트를 확인하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.");
-        } else if (updateInfo.versionCode <= j) {
-            toast("현재 버전 " + str + "이 최신입니다.");
-        } else {
-            new AlertDialog.Builder(this).setTitle("새 버전 " + updateInfo.version + "이 있습니다").setMessage("현재 버전 " + str + "\n브라우저에서 APK 다운로드를 열 수 있습니다.").setPositiveButton("다운로드 열기", (dialog, which) -> openDownload()).setNegativeButton("닫기", (DialogInterface.OnClickListener) null).show();
+            toast("브라우저에서 " + label + " 페이지를 열지 못했습니다.");
         }
     }
 

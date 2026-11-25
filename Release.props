@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <Product>안드로이드 터치 리모트</Product>
-    <Version>0.33</Version>
-    <ReleaseVersionCode>33</ReleaseVersionCode>
+    <Version>0.34</Version>
+    <ReleaseVersionCode>34</ReleaseVersionCode>
   </PropertyGroup>
 </Project>
