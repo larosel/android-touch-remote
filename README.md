@@ -4,7 +4,7 @@ Windows 전역 단축키로 Android 기기의 지정된 앱에서 탭과 스와�
 
 ## 설치 및 업데이트
 
-[최신 GitHub 릴리스](https://github.com/SungwookJi/android-touch-remote/releases/latest)의 **Assets**에서 두 파일을 받으세요. 이 저장소는 비공개입니다. GitHub에 로그인한 뒤 저장소에 접근할 수 있는 계정으로 다운로드하세요.
+[최신 GitHub 릴리스](https://github.com/larosel/android-touch-remote/releases/latest)의 **Assets**에서 두 파일을 받으세요. 이 저장소는 비공개입니다. GitHub에 로그인한 뒤 저장소에 접근할 수 있는 계정으로 다운로드하세요.
 
 | 기기 | 파일 | 요구 사항 |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ Windows 전역 단축키로 Android 기기의 지정된 앱에서 탭과 스와�
 
 - **Windows**에서 업데이트하려면 트레이의 기존 앱을 종료하고 새 EXE를 실행하세요. 저장한 단축키는 그대로 사용할 수 있습니다.
 - **Android**에서 업데이트하려면 새 APK를 열어 기존 앱 위에 설치하세요. 설치를 요청한 앱에 대한 권한이 필요하면 Android의 안내를 따르세요.
-- 0.34부터 앱의 **업데이트 다운로드**는 GitHub Releases를, **사용 설명서**는 이 README를 엽니다. 두 링크는 기본 브라우저에서 열립니다.
+- 앱의 **업데이트 다운로드**는 GitHub Releases를, **사용 설명서**는 이 README를 엽니다. 두 링크는 기본 브라우저에서 열립니다.
 
 ## 처음 연결하기
 

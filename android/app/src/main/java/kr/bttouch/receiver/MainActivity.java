@@ -35,7 +35,7 @@ public class MainActivity extends Activity {
     private static final int BT = 8;
     private static final int CONNECTION_TOAST_PERMISSION = 9;
     private static final String ASKED_FOR_CONNECTION_TOAST = "asked_for_connection_toast";
-    private static final String REPOSITORY_URL = "https://github.com/SungwookJi/android-touch-remote";
+    private static final String REPOSITORY_URL = "https://github.com/larosel/android-touch-remote";
     private Spinner app;
     private Spinner receiveMode;
     private TextView linkStatus;

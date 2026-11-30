@@ -4,7 +4,7 @@ namespace GalaxyTouch;
 
 internal static class AppInfo
 {
-	internal const string RepositoryUrl = "https://github.com/SungwookJi/android-touch-remote";
+	internal const string RepositoryUrl = "https://github.com/larosel/android-touch-remote";
 
 	private static readonly Assembly AppAssembly = typeof(AppInfo).Assembly;
 
