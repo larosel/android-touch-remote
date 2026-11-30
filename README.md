@@ -4,7 +4,7 @@ Windows 전역 단축키로 Android 기기의 지정된 앱에서 탭과 스와�
 
 ## 설치 및 업데이트
 
-[최신 GitHub 릴리스](https://github.com/larosel/android-touch-remote/releases/latest)의 **Assets**에서 두 파일을 받으세요. 이 저장소는 비공개입니다. GitHub에 로그인한 뒤 저장소에 접근할 수 있는 계정으로 다운로드하세요.
+[최신 GitHub 릴리스](https://github.com/larosel/android-touch-remote/releases/latest)의 **Assets**에서 두 파일을 받으세요.
 
 | 기기 | 파일 | 요구 사항 |
 | --- | --- | --- |
