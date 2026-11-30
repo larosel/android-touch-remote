@@ -8,7 +8,7 @@ using System.Windows.Forms;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Enumeration;
 
-namespace GalaxyTouch;
+namespace AndroidTouchRemote;
 
 internal sealed partial class TouchForm
 {

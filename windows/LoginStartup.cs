@@ -4,7 +4,7 @@ using System.Runtime.Versioning;
 using System.Security;
 using Microsoft.Win32;
 
-namespace GalaxyTouch;
+namespace AndroidTouchRemote;
 
 internal static class LoginStartup
 {

@@ -22,7 +22,7 @@ using Windows.Devices.Enumeration;
 using Windows.Foundation;
 using Windows.Storage.Streams;
 
-namespace GalaxyTouch;
+namespace AndroidTouchRemote;
 
 internal sealed partial class TouchForm : Form
 {
@@ -634,7 +634,7 @@ internal sealed partial class TouchForm : Form
 
 	private static Icon? ReadBrandIcon()
 	{
-		using Stream stream = typeof(TouchForm).Assembly.GetManifestResourceStream("GalaxyTouch.GalaxyTouch.ico");
+		using Stream stream = typeof(TouchForm).Assembly.GetManifestResourceStream("AndroidTouchRemote.App.ico");
 		if (stream == null)
 		{
 			return null;

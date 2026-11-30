@@ -1,7 +1,7 @@
 using System;
 using System.Drawing;
 
-namespace GalaxyTouch;
+namespace AndroidTouchRemote;
 
 internal static class MainLayoutMetrics
 {

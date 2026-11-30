@@ -5,7 +5,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-namespace GalaxyTouch;
+namespace AndroidTouchRemote;
 
 internal sealed class ShortcutDialog : Form
 {

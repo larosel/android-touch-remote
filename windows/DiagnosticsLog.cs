@@ -4,7 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 
-namespace GalaxyTouch;
+namespace AndroidTouchRemote;
 
 internal sealed class DiagnosticsLog
 {

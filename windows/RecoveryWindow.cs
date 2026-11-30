@@ -1,4 +1,4 @@
-namespace GalaxyTouch;
+namespace AndroidTouchRemote;
 
 internal static class RecoveryWindow
 {

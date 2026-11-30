@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <Import Project="../Release.props" />
   <PropertyGroup>
-    <AssemblyName>GalaxyTouch</AssemblyName>
+    <AssemblyName>AndroidTouchRemote</AssemblyName>
     <AssemblyTitle>$(Product)</AssemblyTitle>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
@@ -15,6 +15,6 @@
   </PropertyGroup>
   <ItemGroup>
     <AssemblyMetadata Include="VersionCode" Value="$(ReleaseVersionCode)" />
-    <EmbeddedResource Include="app.ico" LogicalName="GalaxyTouch.GalaxyTouch.ico" />
+    <EmbeddedResource Include="app.ico" LogicalName="AndroidTouchRemote.App.ico" />
   </ItemGroup>
 </Project>

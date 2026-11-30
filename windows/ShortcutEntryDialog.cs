@@ -3,7 +3,7 @@ using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
 
-namespace GalaxyTouch;
+namespace AndroidTouchRemote;
 
 internal sealed class ShortcutEntryDialog : Form
 {

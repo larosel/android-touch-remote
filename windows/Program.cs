@@ -3,7 +3,7 @@ using System.Security.Principal;
 using System.Threading;
 using System.Windows.Forms;
 
-namespace GalaxyTouch;
+namespace AndroidTouchRemote;
 
 internal static class Program
 {

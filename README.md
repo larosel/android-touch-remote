@@ -51,5 +51,5 @@ Android의 잠금을 풀고 제어할 앱을 앞에 둔 상태에서 사용하�
 Windows와 Android는 [Release.props](Release.props)의 버전을 함께 사용합니다. Android 빌드 환경과 서명 안내는 [Android 개발 문서](android/README.md)를 참고하세요.
 
 ```powershell
-dotnet publish windows/GalaxyTouch.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true
+dotnet publish windows/AndroidTouchRemote.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true
 ```

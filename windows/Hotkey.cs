@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace GalaxyTouch;
+namespace AndroidTouchRemote;
 
 internal readonly record struct Hotkey(uint Modifiers, uint Key)
 {

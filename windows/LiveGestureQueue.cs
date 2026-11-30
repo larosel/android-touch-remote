@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 
-namespace GalaxyTouch;
+namespace AndroidTouchRemote;
 
 internal sealed class LiveGestureQueue<T>
 {

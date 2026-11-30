@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Linq;
 
-namespace GalaxyTouch;
+namespace AndroidTouchRemote;
 
 internal static class AdapterAddress
 {

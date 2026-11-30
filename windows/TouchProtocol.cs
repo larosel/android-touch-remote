@@ -1,6 +1,6 @@
 using System;
 
-namespace GalaxyTouch;
+namespace AndroidTouchRemote;
 
 internal static class TouchProtocol
 {

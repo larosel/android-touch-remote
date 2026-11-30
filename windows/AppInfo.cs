@@ -1,6 +1,6 @@
 using System.Reflection;
 
-namespace GalaxyTouch;
+namespace AndroidTouchRemote;
 
 internal static class AppInfo
 {

@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace GalaxyTouch;
+namespace AndroidTouchRemote;
 
 internal readonly record struct Binding(Hotkey Shortcut, byte Action, int X = 5000, int Y = 5000)
 {
